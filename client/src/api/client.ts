@@ -333,10 +333,16 @@ export const api = {
       entity: Entity;
       activity: EntityActivityItem[];
       summary: {
-        byCurrency: Array<
-          | { currency: string; remaining: number; totalDue: number; paid: number; openCount: number }
-          | { currency: string; balance: number }
-        >;
+        byCurrency: Array<{
+          currency: string;
+          balance: number;
+          theyOweMe?: number;
+          iOwe?: number;
+          remaining?: number;
+          totalDue?: number;
+          paid?: number;
+          openCount?: number;
+        }>;
       };
     }>(`/entities/${entityId}/activity`),
 
@@ -388,6 +394,8 @@ export interface ImportPreview {
 export interface CurrencyBalance {
   currency: string;
   balance: number;
+  theyOweMe?: number;
+  iOwe?: number;
 }
 
 export interface Entity {
@@ -401,6 +409,7 @@ export interface Entity {
 
 export interface EntityWithBalances extends Entity {
   balancesByCurrency: CurrencyBalance[];
+  netByCurrency?: CurrencyBalance[];
 }
 
 /** @deprecated use EntityWithBalances */
@@ -440,6 +449,7 @@ export interface EntityActivityItem {
   _id: string;
   date: string;
   type: "add" | "pay";
+  side?: "i_owe" | "they_owe_me";
   amount: number;
   currency: string;
   label: string;

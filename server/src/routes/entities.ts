@@ -5,9 +5,9 @@ import { Obligation } from "../models/Obligation.js";
 import { LoanTransaction } from "../models/LoanTransaction.js";
 import { requireAuth } from "../middleware/auth.js";
 import { stripUserId } from "../middleware/stripUserId.js";
+import { getEntityNetBalancesByCurrency } from "../services/loanService.js";
 import { getEntityObligationSummariesByCurrency } from "../services/paymentBackService.js";
 import { getEntityActivity } from "../services/entityActivityService.js";
-import { getLoanBalancesByCurrency } from "../services/loanService.js";
 import { User } from "../models/User.js";
 import { resolveCurrency, normalizeCurrency } from "../lib/currency.js";
 
@@ -30,6 +30,7 @@ router.get("/obligations", async (req, res) => {
 const entitySchema = z.object({
   name: z.string().min(1),
   type: z.enum(["person", "charity", "loan", "investment", "other"]).optional(),
+  /** Initial action side only — entity itself is bidirectional */
   direction: z.enum(["i_owe", "they_owe_me"]),
   currency: z.string().optional(),
   notes: z.string().optional(),
@@ -45,37 +46,53 @@ function isDuplicateKeyError(error: unknown): error is { code: number } {
 }
 
 router.get("/", async (req, res) => {
-  const filter: Record<string, unknown> = { userId: req.userId };
   const direction = req.query.direction as string | undefined;
-  if (direction === "i_owe" || direction === "they_owe_me") {
-    filter.direction = direction;
-  }
+  const entities = await Entity.find({ userId: req.userId }).sort({ name: 1 });
 
-  const entities = await Entity.find(filter).sort({ name: 1 });
   const withSummary = await Promise.all(
     entities.map(async (entity) => {
-      if (entity.direction === "i_owe") {
-        const byCurrency = await getEntityObligationSummariesByCurrency(
-          req.userId,
-          entity._id.toString(),
-          entity.currency ?? "PKR",
-        );
-        return {
-          ...entity.toObject(),
-          balancesByCurrency: byCurrency.map((row) => ({
-            currency: row.currency,
-            balance: row.remaining,
-          })),
-        };
-      }
-      const byCurrency = await getLoanBalancesByCurrency(
+      const netRows = await getEntityNetBalancesByCurrency(
         req.userId,
         entity._id.toString(),
         entity.currency ?? "PKR",
       );
-      return { ...entity.toObject(), balancesByCurrency: byCurrency };
+
+      let balancesByCurrency: { currency: string; balance: number }[];
+      if (direction === "i_owe") {
+        balancesByCurrency = netRows
+          .filter((row) => row.balance < 0)
+          .map((row) => ({ currency: row.currency, balance: Math.abs(row.balance) }));
+      } else if (direction === "they_owe_me") {
+        balancesByCurrency = netRows
+          .filter((row) => row.balance > 0)
+          .map((row) => ({ currency: row.currency, balance: row.balance }));
+      } else {
+        // Signed balances for callers that want the full picture
+        balancesByCurrency = netRows.map((row) => ({
+          currency: row.currency,
+          balance: row.balance,
+        }));
+      }
+
+      return {
+        ...entity.toObject(),
+        balancesByCurrency,
+        netByCurrency: netRows,
+      };
     }),
   );
+
+  if (direction === "i_owe" || direction === "they_owe_me") {
+    // Active on that side of the net, or created on that side (settled / new — for pickers)
+    res.json(
+      withSummary.filter(
+        (e) =>
+          e.balancesByCurrency.length > 0 || e.direction === direction,
+      ),
+    );
+    return;
+  }
+
   res.json(withSummary);
 });
 
@@ -164,24 +181,24 @@ router.get("/:id/activity", async (req, res) => {
   }
 
   const activity = await getEntityActivity(req.userId, entity);
-  const summary =
-    entity.direction === "i_owe"
-      ? {
-          byCurrency: await getEntityObligationSummariesByCurrency(
-            req.userId,
-            entity._id.toString(),
-            entity.currency ?? "PKR",
-          ),
-        }
-      : {
-          byCurrency: await getLoanBalancesByCurrency(
-            req.userId,
-            entity._id.toString(),
-            entity.currency ?? "PKR",
-          ),
-        };
+  const netRows = await getEntityNetBalancesByCurrency(
+    req.userId,
+    entity._id.toString(),
+    entity.currency ?? "PKR",
+  );
 
-  res.json({ entity, activity, summary });
+  res.json({
+    entity,
+    activity,
+    summary: {
+      byCurrency: netRows.map((row) => ({
+        currency: row.currency,
+        balance: row.balance,
+        theyOweMe: row.theyOweMe,
+        iOwe: row.iOwe,
+      })),
+    },
+  });
 });
 
 router.get("/:id/obligations", async (req, res) => {

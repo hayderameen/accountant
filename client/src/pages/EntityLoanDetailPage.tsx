@@ -17,10 +17,20 @@ import { useAuth } from "../hooks/useAuth";
 import { useCachedQuery } from "../hooks/useDataSync";
 import { CURRENCIES, FALLBACK_CURRENCY } from "../lib/currencies";
 import { groupActivityByMonthAndDay } from "../lib/groupActivity";
-import { owedCurrenciesFromBalances } from "../lib/loanTotals";
 
-function balanceInCurrency(balances: CurrencyBalance[], currency: string): number {
-  return balances.find((b) => b.currency === currency)?.balance ?? 0;
+type Action = "take" | "give" | "pay_back" | "receive";
+
+function balanceParts(
+  balances: CurrencyBalance[],
+  currency: string,
+): { net: number; theyOweMe: number; iOwe: number } {
+  const row = balances.find((b) => b.currency === currency);
+  if (!row) return { net: 0, theyOweMe: 0, iOwe: 0 };
+  return {
+    net: row.balance,
+    theyOweMe: row.theyOweMe ?? (row.balance > 0 ? row.balance : 0),
+    iOwe: row.iOwe ?? (row.balance < 0 ? Math.abs(row.balance) : 0),
+  };
 }
 
 type EntityDetailData = {
@@ -35,7 +45,7 @@ export function EntityLoanDetailPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const defaultCurrency = user?.settings?.defaultCurrency ?? FALLBACK_CURRENCY;
-  const [action, setAction] = useState<"add" | "repay">("repay");
+  const [action, setAction] = useState<Action>("receive");
   const [currency, setCurrency] = useState(defaultCurrency);
   const [accountId, setAccountId] = useState("");
   const [amount, setAmount] = useState("");
@@ -50,12 +60,12 @@ export function EntityLoanDetailPage() {
         api.getEntityActivity(entityId!),
         api.getAccounts(),
       ]);
-      const balances = activityData.summary.byCurrency.map((row) => {
-        if ("balance" in row) {
-          return { currency: row.currency, balance: row.balance };
-        }
-        return { currency: row.currency, balance: row.remaining };
-      });
+      const balances = activityData.summary.byCurrency.map((row) => ({
+        currency: row.currency,
+        balance: row.balance ?? (row.remaining != null ? -row.remaining : 0),
+        theyOweMe: row.theyOweMe,
+        iOwe: row.iOwe ?? row.remaining,
+      }));
       return {
         entity: activityData.entity,
         activity: activityData.activity,
@@ -81,32 +91,41 @@ export function EntityLoanDetailPage() {
 
   const months = useMemo(() => groupActivityByMonthAndDay(activity), [activity]);
 
-  const activityTotals = useMemo(() => {
-    const map = new Map<string, { added: number; paid: number }>();
-    for (const item of activity) {
-      if (!map.has(item.currency)) map.set(item.currency, { added: 0, paid: 0 });
-      const bucket = map.get(item.currency)!;
-      if (item.type === "add") bucket.added += item.amount;
-      else bucket.paid += item.amount;
-    }
-    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [activity]);
+  const { net } = balanceParts(balances, currency);
+  const needsAccount = action === "pay_back" || action === "receive";
+  // Cap repayments to the net position, not gross ledger totals
+  const maxRepayCents =
+    action === "pay_back" && net < 0
+      ? Math.abs(net)
+      : action === "receive" && net > 0
+        ? net
+        : action === "pay_back" || action === "receive"
+          ? 0
+          : undefined;
 
-  const repayCurrencies = useMemo(
-    () => owedCurrenciesFromBalances(balances),
-    [balances],
-  );
-  const currencyOptions = action === "repay" ? repayCurrencies : CURRENCIES;
+  const currencyOptions = useMemo(() => {
+    if (action === "pay_back") {
+      return balances.filter((b) => b.balance < 0).map((b) => b.currency);
+    }
+    if (action === "receive") {
+      return balances.filter((b) => b.balance > 0).map((b) => b.currency);
+    }
+    return CURRENCIES;
+  }, [action, balances]);
 
   useEffect(() => {
-    if (action !== "repay") return;
-    if (repayCurrencies.length > 0 && !repayCurrencies.includes(currency)) {
-      setCurrency(repayCurrencies[0]);
+    if (action !== "pay_back" && action !== "receive") return;
+    if (currencyOptions.length > 0 && !currencyOptions.includes(currency)) {
+      setCurrency(currencyOptions[0]);
     }
-  }, [action, repayCurrencies, currency]);
+  }, [action, currencyOptions, currency]);
 
-  const owedInCurrency = balanceInCurrency(balances, currency);
-  const maxRepayCents = action === "repay" ? owedInCurrency : undefined;
+  useEffect(() => {
+    const canPayBack = balances.some((b) => b.balance < 0);
+    const canReceive = balances.some((b) => b.balance > 0);
+    if (action === "pay_back" && !canPayBack) setAction("take");
+    if (action === "receive" && !canReceive) setAction("give");
+  }, [balances, action]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -119,41 +138,56 @@ export function EntityLoanDetailPage() {
       return;
     }
 
-    if (action === "repay") {
-      if (!accountId) {
-        setError("Select an account");
-        return;
-      }
-      if (amountCents > owedInCurrency) {
-        setError(`Cannot pay more than ${formatMoney(owedInCurrency, currency)}`);
-        return;
-      }
+    if (needsAccount && !accountId) {
+      setError("Select an account");
+      return;
+    }
+    if (
+      action === "pay_back" &&
+      maxRepayCents != null &&
+      amountCents > maxRepayCents
+    ) {
+      setError(`Cannot pay more than ${formatMoney(maxRepayCents, currency)}`);
+      return;
+    }
+    if (
+      action === "receive" &&
+      maxRepayCents != null &&
+      amountCents > maxRepayCents
+    ) {
+      setError(
+        `Cannot receive more than ${formatMoney(maxRepayCents, currency)}`,
+      );
+      return;
     }
 
     setSubmitting(true);
     try {
-      if (entity.direction === "they_owe_me") {
-        if (action === "add") {
-          await api.createLoanTransaction({
-            entityId,
-            type: "loan_given",
-            amount: amountCents,
-            currency,
-            accountId: accountId || undefined,
-            memo: memo || undefined,
-          });
-        } else {
-          await api.createLoanTransaction({
-            entityId,
-            type: "repayment_received",
-            amount: amountCents,
-            currency,
-            accountId,
-            memo: memo || undefined,
-          });
-        }
-      } else if (action === "add") {
-        await api.createManualObligation(entityId, amountCents, currency, memo.trim() || undefined);
+      if (action === "give") {
+        await api.createLoanTransaction({
+          entityId,
+          type: "loan_given",
+          amount: amountCents,
+          currency,
+          accountId: accountId || undefined,
+          memo: memo || undefined,
+        });
+      } else if (action === "receive") {
+        await api.createLoanTransaction({
+          entityId,
+          type: "repayment_received",
+          amount: amountCents,
+          currency,
+          accountId,
+          memo: memo || undefined,
+        });
+      } else if (action === "take") {
+        await api.createManualObligation(
+          entityId,
+          amountCents,
+          currency,
+          memo.trim() || undefined,
+        );
       } else {
         await api.createTransaction({
           type: "expense",
@@ -178,7 +212,33 @@ export function EntityLoanDetailPage() {
   if (loading) return <SkeletonLoanDetail />;
   if (!entity) return <p className="text-sm text-[var(--color-mist)]">Not found.</p>;
 
-  const isPending = entity.direction === "i_owe";
+  const netBalances = balances.filter((b) => b.balance !== 0);
+  const netLabel =
+    netBalances.length === 0
+      ? "Settled"
+      : netBalances.every((b) => b.balance < 0)
+        ? "You owe"
+        : netBalances.every((b) => b.balance > 0)
+          ? "They owe you"
+          : "Net balance";
+  const netVariant =
+    netBalances.length > 0 && netBalances.every((b) => b.balance < 0)
+      ? "owed"
+      : "owedToYou";
+  const displayBalances = netBalances.map((b) => ({
+    currency: b.currency,
+    balance: Math.abs(b.balance),
+  }));
+
+  const canPayBack = balances.some((b) => b.balance < 0);
+  const canReceive = balances.some((b) => b.balance > 0);
+
+  const actions: { id: Action; label: string }[] = [
+    ...(canReceive ? [{ id: "receive" as const, label: "They repaid" }] : []),
+    ...(canPayBack ? [{ id: "pay_back" as const, label: "I paid back" }] : []),
+    { id: "give", label: "I lent more" },
+    { id: "take", label: "I borrowed" },
+  ];
 
   return (
     <div className="fade-up">
@@ -193,13 +253,36 @@ export function EntityLoanDetailPage() {
       <div className="mb-4 flex items-start justify-between gap-3">
         <h1 className="page-title">{entity.name}</h1>
         <div className="text-right">
-          <p className="section-label mb-1">
-            {isPending ? "Remaining" : "Owed to you"}
-          </p>
-          <EntityBalanceLines
-            balances={balances}
-            variant={isPending ? "owed" : "owedToYou"}
-          />
+          <p className="section-label mb-1">{netLabel}</p>
+          {displayBalances.length === 0 ? (
+            <span style={{ fontSize: "0.85rem", color: "var(--color-mist)" }}>
+              —
+            </span>
+          ) : netBalances.some((b) => b.balance > 0) &&
+            netBalances.some((b) => b.balance < 0) ? (
+            <div className="space-y-0.5 text-right">
+              {netBalances.map((b) => (
+                <p
+                  key={b.currency}
+                  className="tabular-nums"
+                  style={{
+                    fontSize: "0.88rem",
+                    fontWeight: 600,
+                    color:
+                      b.balance < 0 ? "var(--color-red)" : "var(--color-green)",
+                  }}
+                >
+                  {b.balance < 0 ? "You owe " : "They owe "}
+                  {formatMoney(Math.abs(b.balance), b.currency)}
+                </p>
+              ))}
+            </div>
+          ) : (
+            <EntityBalanceLines
+              balances={displayBalances}
+              variant={netVariant}
+            />
+          )}
         </div>
       </div>
 
@@ -211,20 +294,16 @@ export function EntityLoanDetailPage() {
       >
         <p className="section-label">Record activity</p>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setAction("repay")}
-            className={`chip ${action === "repay" ? "chip-active" : "chip-idle"}`}
-          >
-            {isPending ? "Pay back" : "Repayment"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setAction("add")}
-            className={`chip ${action === "add" ? "chip-active" : "chip-idle"}`}
-          >
-            {isPending ? "Add owed" : "Add loan"}
-          </button>
+          {actions.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setAction(item.id)}
+              className={`chip ${action === item.id ? "chip-active" : "chip-idle"}`}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
         <select
           value={currency}
@@ -241,15 +320,15 @@ export function EntityLoanDetailPage() {
             ))
           )}
         </select>
-        {(action === "repay" || (action === "add" && accounts.length > 0)) && (
+        {(needsAccount || action === "give") && (
           <select
             value={accountId}
             onChange={(e) => setAccountId(e.target.value)}
             className="field text-sm"
-            required={action === "repay"}
+            required={needsAccount}
           >
             <option value="">
-              {action === "repay" ? "Account" : "Account (optional)"}
+              {needsAccount ? "Account" : "Account (optional)"}
             </option>
             {accounts.map((a) => (
               <option key={a._id} value={a._id}>
@@ -282,57 +361,42 @@ export function EntityLoanDetailPage() {
           className="field text-sm"
         />
         {error && (
-          <div className="rounded-lg px-3 py-2 text-sm" style={{ color: "var(--color-red)", background: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.18)" }}>
+          <div
+            className="rounded-lg px-3 py-2 text-sm"
+            style={{
+              color: "var(--color-red)",
+              background: "rgba(248,113,113,0.08)",
+              border: "1px solid rgba(248,113,113,0.18)",
+            }}
+          >
             {error}
           </div>
         )}
-        <button type="submit" disabled={submitting} className="btn-primary text-sm">
+        <button type="submit" className="btn-primary text-sm" disabled={submitting}>
           {submitting ? <LoadingLabel>Saving…</LoadingLabel> : "Save"}
         </button>
       </form>
 
-      {activityTotals.length > 0 && (
-        <div className="panel-accent mb-4 px-3 py-2.5">
-          <p className="section-label mb-2 text-[var(--color-sage-bright)]">All time</p>
-          <div className="space-y-2">
-            {activityTotals.map(([c, { added, paid }]) => (
-              <div key={c}>
-                <p className="section-label">{c}</p>
-                <div className="flex flex-wrap gap-x-4 text-sm">
-                  <span className="amount-out">+{formatMoney(added, c)}</span>
-                  <span className="amount-in">-{formatMoney(paid, c)}</span>
+      {months.map((month) => (
+        <section key={month.key} className="mb-6">
+          <ActivityMonthSummary
+            title={month.label}
+            byCurrency={month.byCurrency}
+          />
+          <div className="mt-3 space-y-4">
+            {month.days.map((day) => (
+              <div key={day.key}>
+                <p className="section-label mb-2">{day.label}</p>
+                <div className="space-y-2">
+                  {day.items.map((item) => (
+                    <LoanActivityItem key={item._id} item={item} />
+                  ))}
                 </div>
               </div>
             ))}
           </div>
-        </div>
-      )}
-
-      {months.length === 0 ? (
-        <p className="text-sm text-[var(--color-mist)]">No activity yet.</p>
-      ) : (
-        <div className="space-y-6">
-          {months.map((month) => (
-            <section key={month.key}>
-              <ActivityMonthSummary title={month.label} byCurrency={month.byCurrency} />
-              <div className="space-y-4">
-                {month.days.map((day) => (
-                  <div key={day.key}>
-                    <p className="section-label mb-2">
-                      {day.label}
-                    </p>
-                    <div className="space-y-2">
-                      {day.items.map((item) => (
-                        <LoanActivityItem key={item._id} item={item} />
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
+        </section>
+      ))}
     </div>
   );
 }

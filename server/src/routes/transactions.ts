@@ -167,13 +167,13 @@ router.post("/", async (req, res) => {
       res.status(400).json({ error: "Entity not found" });
       return;
     }
-    if (entity.direction === "i_owe") {
-      const remaining = await getRemainingObligationForCurrency(
-        req.userId,
-        data.entityId,
-        currency,
-        entity.currency ?? "PKR",
-      );
+    const remaining = await getRemainingObligationForCurrency(
+      req.userId,
+      data.entityId,
+      currency,
+      entity.currency ?? "PKR",
+    );
+    if (remaining > 0) {
       try {
         assertPaymentWithinRemaining(amountCents, remaining, currency);
       } catch (err) {
@@ -235,7 +235,13 @@ router.post("/", async (req, res) => {
       return;
     }
 
-    if (entity.direction === "i_owe") {
+    const remaining = await getRemainingObligationForCurrency(
+      req.userId,
+      data.entityId,
+      currency,
+      entity.currency ?? "PKR",
+    );
+    if (remaining > 0) {
       try {
         await recordPaymentBack({
           userId: req.userId,

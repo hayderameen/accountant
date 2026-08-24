@@ -19,7 +19,7 @@ export function AutomationsPage() {
     async () => {
       const [automations, pendingLoans] = await Promise.all([
         api.getAutomations(),
-        api.getEntities("i_owe"),
+        api.getEntities(),
       ]);
       return { automations, pendingLoans };
     },

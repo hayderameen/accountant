@@ -78,10 +78,9 @@ router.post("/", async (req, res) => {
     const entity = await Entity.findOne({
       _id: targetEntityId,
       userId: req.userId,
-      direction: "i_owe",
     });
     if (!entity) {
-      res.status(400).json({ error: "Pending loan entity not found" });
+      res.status(400).json({ error: "Entity not found" });
       return;
     }
   }
