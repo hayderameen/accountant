@@ -15,6 +15,7 @@ import { ImportPage } from './pages/ImportPage';
 import { AccountsPage } from './pages/AccountsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { CategoryTransactionsPage } from './pages/CategoryTransactionsPage';
+import { AccountTransactionsPage } from './pages/AccountTransactionsPage';
 import { LoansPage } from './pages/LoansPage';
 import { EntityLoanDetailPage } from './pages/EntityLoanDetailPage';
 import { AutomationsPage } from './pages/AutomationsPage';
@@ -70,6 +71,7 @@ export default function App() {
                 <Route path="settings" element={<SettingsPage />} />
                 <Route path="import" element={<ImportPage />} />
                 <Route path="accounts" element={<AccountsPage />} />
+                <Route path="accounts/:accountId" element={<AccountTransactionsPage />} />
                 <Route path="categories" element={<CategoriesPage />} />
                 <Route path="categories/:categoryId" element={<CategoryTransactionsPage />} />
                 <Route path="loans" element={<LoansPage />} />

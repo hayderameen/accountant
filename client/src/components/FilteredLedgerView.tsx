@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { api, type Category, type Transaction } from "../api/client";
+import { useNavigate } from "react-router-dom";
+import { api, type Transaction } from "../api/client";
 import { useCachedQuery } from "../hooks/useDataSync";
-import { TransactionItem } from "../components/TransactionItem";
-import { SkeletonLedger } from "../components/Skeleton";
-import { SummaryBoxPair } from "../components/LedgerSummary";
-import { PeriodSelector } from "../components/PeriodSelector";
+import { TransactionItem } from "./TransactionItem";
+import { SkeletonLedger } from "./Skeleton";
+import { SummaryBoxPair } from "./LedgerSummary";
+import { PeriodSelector } from "./PeriodSelector";
 import { getRange, type RangeMode } from "../lib/dateRange";
 import {
   groupByMonthAndDay,
@@ -14,13 +14,30 @@ import {
 } from "../lib/groupTransactions";
 import { totalsByCurrency } from "../lib/currencyTotals";
 
-type CategoryLedgerData = {
-  category: Category | null;
+export type FilteredLedgerData = {
+  title: string;
+  eyebrow?: string;
   transactions: Transaction[];
 };
 
-export function CategoryTransactionsPage() {
-  const { categoryId } = useParams<{ categoryId: string }>();
+interface FilteredLedgerViewProps {
+  /** Unique per filter, e.g. `category:<id>`; null while params are missing */
+  cacheKey: string | null;
+  /** Loads the header info and the transactions for the given ISO range */
+  load: (from: string, to: string) => Promise<FilteredLedgerData>;
+  backTo: string;
+  backLabel: string;
+  emptyText: string;
+}
+
+/** Ledger-style list (period selector, month summaries, day groups) for one filter. */
+export function FilteredLedgerView({
+  cacheKey,
+  load,
+  backTo,
+  backLabel,
+  emptyText,
+}: FilteredLedgerViewProps) {
   const navigate = useNavigate();
   const [rangeMode, setRangeMode] = useState<RangeMode>("month");
   const [viewMonth, setViewMonth] = useState(() => startOfMonth(new Date()));
@@ -35,22 +52,12 @@ export function CategoryTransactionsPage() {
   const fromStr = toApiDate(from);
   const toStr = toApiDate(to);
 
-  const { data, loading, setData } = useCachedQuery<CategoryLedgerData>(
-    categoryId ? `category-ledger:${categoryId}:${fromStr}:${toStr}` : null,
-    async () => {
-      const [categories, transactions] = await Promise.all([
-        api.getCategories(),
-        api.getTransactions({ categoryId: categoryId!, from: fromStr, to: toStr }),
-      ]);
-      return {
-        category: categories.find((c) => c._id === categoryId) ?? null,
-        transactions,
-      };
-    },
-    [categoryId, fromStr, toStr],
+  const { data, loading, setData } = useCachedQuery<FilteredLedgerData>(
+    cacheKey ? `ledger:${cacheKey}:${fromStr}:${toStr}` : null,
+    () => load(fromStr, toStr),
+    [cacheKey, fromStr, toStr],
   );
 
-  const category = data?.category ?? null;
   const transactions = useMemo(() => data?.transactions ?? [], [data]);
   const months = useMemo(() => groupByMonthAndDay(transactions), [transactions]);
   const combinedSummary = useMemo(
@@ -103,17 +110,15 @@ export function CategoryTransactionsPage() {
     <div className="fade-up">
       <button
         type="button"
-        onClick={() => navigate("/categories")}
+        onClick={() => navigate(backTo)}
         className="btn-ghost mb-4"
       >
-        ← Back to categories
+        ← {backLabel}
       </button>
 
       <div className="mb-4">
-        {category && (
-          <p className="section-label mb-1 capitalize">{category.type} category</p>
-        )}
-        <h1 className="page-title">{category?.name ?? (loading ? " " : "Category")}</h1>
+        {data?.eyebrow && <p className="section-label mb-1">{data.eyebrow}</p>}
+        <h1 className="page-title">{data?.title ?? "\u00a0"}</h1>
       </div>
 
       <div className="mb-4">
@@ -145,9 +150,7 @@ export function CategoryTransactionsPage() {
       {loading ? (
         <SkeletonLedger />
       ) : months.length === 0 ? (
-        <p className="muted text-sm">
-          No transactions in this category for this period.
-        </p>
+        <p className="muted text-sm">{emptyText}</p>
       ) : (
         <div className="space-y-6">
           {rangeMode !== "month" && combinedSummary.length > 0 && (

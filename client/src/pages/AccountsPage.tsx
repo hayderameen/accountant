@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { api, formatMoney, type Account } from "../api/client";
 import { useAuth } from "../hooks/useAuth";
 import { useCachedQuery } from "../hooks/useDataSync";
@@ -143,13 +144,19 @@ export function AccountsPage() {
       <div className="space-y-2">
         {loading ? <SkeletonList count={4} /> : accounts.map((a) => (
           <div key={a._id} className="list-row items-center">
-            <div>
-              <p className="font-medium text-[var(--color-paper)]">{a.name}</p>
-              <p className="text-sm text-[var(--color-mist)]">
-                {formatMoney(a.balance, a.currency)} · {a.currency}
-              </p>
-            </div>
-            <div className="flex gap-2 text-sm">
+            <Link
+              to={`/accounts/${a._id}`}
+              className="flex min-w-0 flex-1 items-center gap-2"
+            >
+              <div className="min-w-0">
+                <p className="truncate font-medium text-[var(--color-paper)]">{a.name}</p>
+                <p className="text-sm text-[var(--color-mist)]">
+                  {formatMoney(a.balance, a.currency)} · {a.currency}
+                </p>
+              </div>
+              <span aria-hidden style={{ color: "var(--color-mist)" }}>›</span>
+            </Link>
+            <div className="flex shrink-0 gap-2 text-sm">
               <button
                 onClick={() => startEdit(a)}
                 className="text-[var(--color-sage-bright)]"

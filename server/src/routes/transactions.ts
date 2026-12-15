@@ -98,7 +98,13 @@ router.get("/search", async (req, res) => {
 router.get("/", async (req, res) => {
   const filter: Record<string, unknown> = { userId: req.userId };
 
-  if (req.query.accountId) filter.accountId = req.query.accountId;
+  if (req.query.accountId) {
+    // Include transfers into the account, not just ones paid from it
+    filter.$or = [
+      { accountId: req.query.accountId },
+      { toAccountId: req.query.accountId },
+    ];
+  }
   if (req.query.categoryId) filter.categoryId = req.query.categoryId;
   if (req.query.type) filter.type = req.query.type;
   if (req.query.from || req.query.to) {
