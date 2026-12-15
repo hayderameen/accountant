@@ -12,6 +12,7 @@ import settingsRoutes from "./routes/settings.js";
 import automationRoutes from "./routes/automations.js";
 import loanRoutes from "./routes/loans.js";
 import statsRoutes from "./routes/stats.js";
+import syncRoutes from "./routes/sync.js";
 import { connectDb } from "./lib/db.js";
 
 export const app = express();
@@ -40,6 +41,7 @@ app.use("/api/settings", settingsRoutes);
 app.use("/api/automations", automationRoutes);
 app.use("/api/loans", loanRoutes);
 app.use("/api/stats", statsRoutes);
+app.use("/api/sync", syncRoutes);
 
 // Cached DB connection — reused across warm serverless invocations
 let _dbReady = false;

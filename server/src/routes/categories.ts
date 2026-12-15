@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Category } from '../models/Category.js';
 import { requireAuth } from '../middleware/auth.js';
 import { stripUserId } from '../middleware/stripUserId.js';
+import { clientIdSchema, withClientId } from '../lib/clientId.js';
 
 const router = Router();
 router.use(requireAuth, stripUserId);
@@ -22,13 +23,22 @@ router.get('/', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  const parsed = categorySchema.safeParse(req.body);
+  const parsed = categorySchema.extend({ _id: clientIdSchema }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
 
-  const category = await Category.create({ ...parsed.data, userId: req.userId });
+  const { _id, ...data } = parsed.data;
+  if (_id) {
+    const existing = await Category.findOne({ _id, userId: req.userId });
+    if (existing) {
+      res.json(existing);
+      return;
+    }
+  }
+
+  const category = await Category.create(withClientId({ ...data, userId: req.userId }, _id));
   res.status(201).json(category);
 });
 

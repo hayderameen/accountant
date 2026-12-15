@@ -11,7 +11,10 @@ declare global {
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
-  const token = req.cookies[COOKIE_NAME];
+  // Browser uses the httpOnly cookie; native apps send a bearer token
+  const header = req.headers.authorization;
+  const bearer = header?.startsWith('Bearer ') ? header.slice(7).trim() : undefined;
+  const token = req.cookies[COOKIE_NAME] ?? bearer;
   if (!token) {
     res.status(401).json({ error: 'Unauthorized' });
     return;

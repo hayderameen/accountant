@@ -12,6 +12,7 @@ import { User } from "../models/User.js";
 import { resolveCurrency } from "../lib/currency.js";
 import { recordPaymentBack, getRemainingObligationForCurrency, assertPaymentWithinRemaining } from "../services/paymentBackService.js";
 import { deleteTransaction } from "../services/transactionDeleteService.js";
+import { clientIdSchema } from "../lib/clientId.js";
 
 const router = Router();
 router.use(requireAuth, stripUserId);
@@ -29,6 +30,7 @@ const transactionSchema = z.object({
   entityId: z.string().optional(),
   currency: z.string().optional(),
   memo: z.string().optional(),
+  _id: clientIdSchema,
 });
 
 function applyBalanceDelta(type: string, amount: number): number {
@@ -143,6 +145,14 @@ router.post("/", async (req, res) => {
   const data = parsed.data;
   const amountCents = Math.round(data.amount);
 
+  if (data._id) {
+    const existing = await Transaction.findOne({ _id: data._id, userId: req.userId });
+    if (existing) {
+      res.json(existing);
+      return;
+    }
+  }
+
   if (data.type === "transfer" && !data.toAccountId) {
     res.status(400).json({ error: "toAccountId required for transfers" });
     return;
@@ -212,6 +222,7 @@ router.post("/", async (req, res) => {
   }
 
   const transaction = await Transaction.create({
+    ...(data._id ? { _id: data._id } : {}),
     userId: req.userId,
     type: data.type,
     amount: amountCents,

@@ -8,6 +8,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { stripUserId } from '../middleware/stripUserId.js';
 import { getLoanBalancesByCurrency, getLoanBalanceForCurrency, assertRepaymentWithinBalance } from '../services/loanService.js';
 import { normalizeCurrency } from '../lib/currency.js';
+import { clientIdSchema } from '../lib/clientId.js';
 
 const router = Router();
 router.use(requireAuth, stripUserId);
@@ -20,6 +21,7 @@ const loanSchema = z.object({
   date: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}/)).optional(),
   memo: z.string().optional(),
   accountId: z.string().optional(),
+  _id: clientIdSchema,
 });
 
 router.get('/', async (req, res) => {
@@ -69,6 +71,18 @@ router.post('/', async (req, res) => {
   }
 
   const data = parsed.data;
+  if (data._id) {
+    const existing = await LoanTransaction.findOne({ _id: data._id, userId: req.userId });
+    if (existing) {
+      const balancesByCurrency = await getLoanBalancesByCurrency(
+        req.userId,
+        existing.entityId.toString(),
+      );
+      res.json({ loan: existing, balancesByCurrency });
+      return;
+    }
+  }
+
   const entity = await Entity.findOne({ _id: data.entityId, userId: req.userId });
   if (!entity) {
     res.status(404).json({ error: 'Entity not found' });
@@ -115,6 +129,7 @@ router.post('/', async (req, res) => {
   }
 
   const loan = await LoanTransaction.create({
+    ...(data._id ? { _id: data._id } : {}),
     userId: req.userId,
     entityId: data.entityId,
     type: data.type,

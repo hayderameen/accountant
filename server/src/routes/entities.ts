@@ -10,6 +10,7 @@ import { getEntityObligationSummariesByCurrency } from "../services/paymentBackS
 import { getEntityActivity } from "../services/entityActivityService.js";
 import { User } from "../models/User.js";
 import { resolveCurrency, normalizeCurrency } from "../lib/currency.js";
+import { clientIdSchema } from "../lib/clientId.js";
 
 const router = Router();
 router.use(requireAuth, stripUserId);
@@ -57,6 +58,9 @@ const entitySchema = z.object({
   currency: z.string().optional(),
   notes: z.string().optional(),
   initialAmount: z.number().positive().optional(),
+  _id: clientIdSchema,
+  /** Client id for the initial obligation / loan record */
+  initialRecordId: clientIdSchema,
 });
 
 function escapeRegExp(value: string): string {
@@ -125,6 +129,14 @@ router.post("/", async (req, res) => {
     return;
   }
 
+  if (parsed.data._id) {
+    const existing = await Entity.findOne({ _id: parsed.data._id, userId: req.userId });
+    if (existing) {
+      res.json(existing);
+      return;
+    }
+  }
+
   const user = await User.findById(req.userId).select(
     "settings.defaultCurrency",
   );
@@ -144,7 +156,8 @@ router.post("/", async (req, res) => {
     return;
   }
 
-  const { initialAmount, ...entityData } = parsed.data;
+  const { initialAmount, initialRecordId, ...entityData } = parsed.data;
+  const childId = initialRecordId ? { _id: initialRecordId } : {};
   let entity: EntityDoc;
   try {
     entity = await Entity.create({
@@ -166,6 +179,7 @@ router.post("/", async (req, res) => {
       const amount = Math.round(initialAmount);
       if (entity.direction === "i_owe") {
         await Obligation.create({
+          ...childId,
           userId: req.userId,
           entityId: entity._id,
           totalDue: amount,
@@ -175,6 +189,7 @@ router.post("/", async (req, res) => {
         });
       } else {
         await LoanTransaction.create({
+          ...childId,
           userId: req.userId,
           entityId: entity._id,
           type: "loan_given",
@@ -271,6 +286,7 @@ const manualObligationSchema = z.object({
   totalDue: z.number().positive(),
   currency: z.string().optional(),
   memo: z.string().optional(),
+  _id: clientIdSchema,
 });
 
 router.post("/:id/obligations", async (req, res) => {
@@ -295,8 +311,17 @@ router.post("/:id/obligations", async (req, res) => {
     entity.currency ?? "PKR",
   );
 
+  if (parsed.data._id) {
+    const existing = await Obligation.findOne({ _id: parsed.data._id, userId: req.userId });
+    if (existing) {
+      res.json(existing);
+      return;
+    }
+  }
+
   const memo = parsed.data.memo?.trim();
   const obligation = await Obligation.create({
+    ...(parsed.data._id ? { _id: parsed.data._id } : {}),
     userId: req.userId,
     entityId: entity._id,
     totalDue: Math.round(parsed.data.totalDue),

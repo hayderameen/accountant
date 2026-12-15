@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { User } from '../models/User.js';
@@ -8,6 +8,11 @@ import { requireAuth } from '../middleware/auth.js';
 import { stripUserId } from '../middleware/stripUserId.js';
 
 const router = Router();
+
+/** Native clients ask for the token in the body (they can't use the httpOnly cookie). */
+function wantsToken(req: Request): boolean {
+  return req.get('X-Auth-Mode') === 'token';
+}
 
 const authSchema = z.object({
   email: z.string().email(),
@@ -62,6 +67,7 @@ router.post('/signup', stripUserId, async (req, res) => {
     email: user.email,
     name: user.name,
     settings: user.settings,
+    ...(wantsToken(req) ? { token } : {}),
   });
 });
 
@@ -92,6 +98,7 @@ router.post('/login', stripUserId, async (req, res) => {
     email: user.email,
     name: user.name,
     settings: user.settings,
+    ...(wantsToken(req) ? { token } : {}),
   });
 });
 

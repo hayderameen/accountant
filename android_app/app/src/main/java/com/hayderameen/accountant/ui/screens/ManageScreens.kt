@@ -1,0 +1,329 @@
+package com.hayderameen.accountant.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hayderameen.accountant.data.CURRENCIES
+import com.hayderameen.accountant.data.FALLBACK_CURRENCY
+import com.hayderameen.accountant.data.db.AccountRow
+import com.hayderameen.accountant.data.db.CategoryRow
+import com.hayderameen.accountant.ui.agoLabel
+import com.hayderameen.accountant.ui.centsToInput
+import com.hayderameen.accountant.ui.components.EmptyText
+import com.hayderameen.accountant.ui.components.ErrorBox
+import com.hayderameen.accountant.ui.components.Field
+import com.hayderameen.accountant.ui.components.GhostButton
+import com.hayderameen.accountant.ui.components.LocalContainer
+import com.hayderameen.accountant.ui.components.PageTitle
+import com.hayderameen.accountant.ui.components.Panel
+import com.hayderameen.accountant.ui.components.PrimaryButton
+import com.hayderameen.accountant.ui.components.RowCard
+import com.hayderameen.accountant.ui.components.SectionLabel
+import com.hayderameen.accountant.ui.components.SegmentChip
+import com.hayderameen.accountant.ui.formatMoney
+import com.hayderameen.accountant.ui.theme.Palette
+import kotlinx.coroutines.launch
+
+@Composable
+fun MoreScreen(openAccounts: () -> Unit, openCategories: () -> Unit, openSearch: () -> Unit, openSettings: () -> Unit) {
+    ScreenList {
+        item { PageTitle("More") }
+        listOf(
+            "Accounts" to openAccounts,
+            "Categories" to openCategories,
+            "Search transactions" to openSearch,
+            "Settings & sync" to openSettings,
+        ).forEach { (label, open) ->
+            item(key = label) {
+                Column(Modifier.padding(bottom = 8.dp)) {
+                    RowCard(onClick = open) {
+                        Text(label, color = Palette.paper, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Palette.mist)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfirmDelete(what: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete $what?") },
+        confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text("Delete", color = Palette.red) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+// ── Accounts ────────────────────────────────────────────────────────────
+
+@Composable
+fun AccountsScreen(onBack: () -> Unit, openAccount: (String) -> Unit) {
+    val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val session by container.prefs.session.collectAsStateWithLifecycle(null)
+    val defaultCurrency = session?.defaultCurrency ?: FALLBACK_CURRENCY
+    val accounts by remember { container.db.dao().accounts() }.collectAsStateWithLifecycle(emptyList())
+
+    var editing by remember { mutableStateOf<AccountRow?>(null) }
+    var name by remember { mutableStateOf("") }
+    var balance by remember { mutableStateOf("") }
+    var currency by remember { mutableStateOf(defaultCurrency) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<AccountRow?>(null) }
+
+    LaunchedEffect(defaultCurrency) { if (editing == null) currency = defaultCurrency }
+
+    fun reset() {
+        editing = null; name = ""; balance = ""; currency = defaultCurrency; error = null
+    }
+
+    ScreenList {
+        item { BackHeader("More", onBack) }
+        item { PageTitle("Accounts") }
+        item {
+            Column(Modifier.padding(bottom = 12.dp)) {
+                Panel {
+                    SectionLabel(if (editing != null) "Edit account" else "New account")
+                    Field(name, { name = it }, "Account name")
+                    Field(balance, { balance = it }, "Balance", keyboardType = KeyboardType.Decimal)
+                    CurrencyChips(CURRENCIES, currency) { currency = it }
+                    error?.let { ErrorBox(it) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PrimaryButton(
+                            text = if (editing != null) "Update" else "Add",
+                            enabled = name.isNotBlank(),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val cents = balance.trim().ifEmpty { "0" }.replace(',', '.').toBigDecimalOrNull()
+                                    ?.movePointRight(2)?.toLong()
+                                if (cents == null) {
+                                    error = "Enter a valid balance"
+                                    return@PrimaryButton
+                                }
+                                scope.launch {
+                                    try {
+                                        val current = editing
+                                        if (current != null) container.repo.updateAccount(current.id, name, cents, currency)
+                                        else container.repo.createAccount(name, cents, currency)
+                                        reset()
+                                    } catch (e: Exception) {
+                                        error = e.message
+                                    }
+                                }
+                            },
+                        )
+                        if (editing != null) GhostButton("Cancel", onClick = { reset() })
+                    }
+                }
+            }
+        }
+        if (accounts.isEmpty()) item { EmptyText("No accounts yet.") }
+        items(accounts, key = { it.id }) { a ->
+            Column(Modifier.padding(bottom = 8.dp)) {
+                RowCard(onClick = { openAccount(a.id) }) {
+                    Column(Modifier.weight(1f)) {
+                        Text(a.name, color = Palette.paper, fontWeight = FontWeight.Medium)
+                        Text("${formatMoney(a.balance, a.currency)} · ${a.currency}", color = Palette.mist, fontSize = 13.sp)
+                    }
+                    TextButton(onClick = {
+                        editing = a; name = a.name; balance = centsToInput(a.balance); currency = a.currency; error = null
+                    }) { Text("Edit", color = Palette.blueBright) }
+                    TextButton(onClick = { deleting = a }) { Text("Delete", color = Palette.red) }
+                }
+            }
+        }
+    }
+
+    deleting?.let { a ->
+        ConfirmDelete("account ${a.name}", onConfirm = { scope.launch { runCatching { container.repo.deleteAccount(a.id) } } }, onDismiss = { deleting = null })
+    }
+}
+
+// ── Categories ──────────────────────────────────────────────────────────
+
+@Composable
+fun CategoriesScreen(onBack: () -> Unit, openCategory: (String) -> Unit) {
+    val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val all by remember { container.db.dao().categories() }.collectAsStateWithLifecycle(emptyList())
+    var type by rememberSaveable { mutableStateOf("expense") }
+    var editing by remember { mutableStateOf<CategoryRow?>(null) }
+    var name by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<CategoryRow?>(null) }
+    val categories = all.filter { it.type == type }
+
+    fun reset() { editing = null; name = ""; error = null }
+
+    ScreenList {
+        item { BackHeader("More", onBack) }
+        item { PageTitle("Categories") }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                SegmentChip("Expense", type == "expense", onClick = { type = "expense"; reset() })
+                SegmentChip("Income", type == "income", onClick = { type = "income"; reset() })
+            }
+        }
+        item {
+            Column(Modifier.padding(bottom = 12.dp)) {
+                Panel {
+                    SectionLabel(if (editing != null) "Edit category" else "New $type category")
+                    Field(name, { name = it }, "Category name")
+                    error?.let { ErrorBox(it) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PrimaryButton(
+                            text = if (editing != null) "Update" else "Add",
+                            enabled = name.isNotBlank(),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        val current = editing
+                                        if (current != null) container.repo.renameCategory(current.id, name)
+                                        else container.repo.createCategory(name, type)
+                                        reset()
+                                    } catch (e: Exception) {
+                                        error = e.message
+                                    }
+                                }
+                            },
+                        )
+                        if (editing != null) GhostButton("Cancel", onClick = { reset() })
+                    }
+                }
+            }
+        }
+        if (categories.isEmpty()) item { EmptyText("No categories yet.") }
+        items(categories, key = { it.id }) { c ->
+            Column(Modifier.padding(bottom = 8.dp)) {
+                RowCard(onClick = { openCategory(c.id) }) {
+                    Text(c.name, color = Palette.paper, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { editing = c; name = c.name; error = null }) { Text("Edit", color = Palette.blueBright) }
+                    TextButton(onClick = { deleting = c }) { Text("Delete", color = Palette.red) }
+                }
+            }
+        }
+    }
+
+    deleting?.let { c ->
+        ConfirmDelete("category ${c.name}", onConfirm = { scope.launch { runCatching { container.repo.deleteCategory(c.id) } } }, onDismiss = { deleting = null })
+    }
+}
+
+// ── Settings ────────────────────────────────────────────────────────────
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val session by container.prefs.session.collectAsStateWithLifecycle(null)
+    val meta by container.prefs.syncMeta.collectAsStateWithLifecycle(null)
+    val syncState by container.sync.state.collectAsStateWithLifecycle()
+    val pending by remember { container.db.dao().outboxCount() }.collectAsStateWithLifecycle(0)
+    val failing by remember { container.db.dao().firstFailingOp() }.collectAsStateWithLifecycle(null)
+    var confirmSignOut by remember { mutableStateOf(false) }
+
+    ScreenList {
+        item { BackHeader("More", onBack) }
+        item { PageTitle("Settings") }
+        item {
+            Column(Modifier.padding(bottom = 12.dp)) {
+                Panel {
+                    SectionLabel("Signed in as")
+                    Text(session?.name.orEmpty(), color = Palette.paper, fontWeight = FontWeight.SemiBold)
+                    Text(session?.email.orEmpty(), color = Palette.mist, fontSize = 13.sp)
+                    Text("Server: ${session?.apiUrl.orEmpty()}", color = Palette.mist, fontSize = 12.sp)
+                }
+            }
+        }
+        item {
+            Column(Modifier.padding(bottom = 12.dp)) {
+                Panel {
+                    SectionLabel("Default currency")
+                    CurrencyChips(CURRENCIES, session?.defaultCurrency ?: FALLBACK_CURRENCY) { c ->
+                        scope.launch { container.repo.setDefaultCurrency(container.prefs, c) }
+                    }
+                }
+            }
+        }
+        item {
+            Column(Modifier.padding(bottom = 12.dp)) {
+                Panel {
+                    SectionLabel("Sync")
+                    Text(
+                        when {
+                            syncState.running -> "Syncing…"
+                            pending > 0 -> "$pending change${if (pending == 1) "" else "s"} waiting to be sent"
+                            else -> "All changes are on the server"
+                        },
+                        color = Palette.paper,
+                    )
+                    Text(
+                        "Last synced: " + (meta?.lastSyncedAt?.agoLabel() ?: "never"),
+                        color = Palette.mist,
+                        fontSize = 13.sp,
+                    )
+                    syncState.error?.let { Text(it, color = Palette.orange, fontSize = 13.sp) }
+                    failing?.let { op ->
+                        Text("Retrying “${op.label}” (${op.attempts} attempt${if (op.attempts == 1) "" else "s"})", color = Palette.mist, fontSize = 12.sp)
+                    }
+                    if (syncState.rejected.isNotEmpty()) {
+                        SectionLabel("Rejected by the server", color = Palette.red)
+                        syncState.rejected.forEach { Text("• $it", color = Palette.red, fontSize = 13.sp) }
+                        GhostButton("Dismiss", onClick = { container.sync.dismissRejected() })
+                    }
+                    PrimaryButton("Sync now", loading = syncState.running, onClick = {
+                        scope.launch { container.sync.syncNow() }
+                    })
+                }
+            }
+        }
+        item {
+            GhostButton("Sign out", onClick = { confirmSignOut = true }, color = Palette.red, modifier = Modifier.padding(top = 4.dp))
+        }
+    }
+
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text("Sign out?") },
+            text = {
+                Text(
+                    if (pending > 0) "$pending change${if (pending == 1) " has" else "s have"} not reached the server yet and will be lost. Sync first if you can."
+                    else "Your data stays on the server. This phone's copy will be removed.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSignOut = false
+                    scope.launch { container.signOut() }
+                }) { Text("Sign out", color = Palette.red) }
+            },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
+        )
+    }
+}

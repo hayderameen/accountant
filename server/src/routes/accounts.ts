@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Account } from '../models/Account.js';
 import { requireAuth } from '../middleware/auth.js';
 import { stripUserId } from '../middleware/stripUserId.js';
+import { clientIdSchema, withClientId } from '../lib/clientId.js';
 
 const router = Router();
 router.use(requireAuth, stripUserId);
@@ -19,13 +20,22 @@ router.get('/', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  const parsed = accountSchema.safeParse(req.body);
+  const parsed = accountSchema.extend({ _id: clientIdSchema }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
 
-  const account = await Account.create({ ...parsed.data, userId: req.userId });
+  const { _id, ...data } = parsed.data;
+  if (_id) {
+    const existing = await Account.findOne({ _id, userId: req.userId });
+    if (existing) {
+      res.json(existing);
+      return;
+    }
+  }
+
+  const account = await Account.create(withClientId({ ...data, userId: req.userId }, _id));
   res.status(201).json(account);
 });
 

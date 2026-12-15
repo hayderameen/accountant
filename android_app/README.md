@@ -1,0 +1,61 @@
+# Accountant – Android
+
+Native Android app for the Accountant API. It is built with Kotlin and Jetpack Compose. The phone keeps a full copy of your data in a local database (Room). Every change is saved there first and then sent to the server (and MongoDB) in the background, so the app works the same with or without a connection.
+
+## Versions
+
+Each APK handed out gets the next number. Never reuse a number: Android only installs an update over an existing install if its `APP_VERSION_CODE` is higher.
+
+| Version | Code | APK | Date | Notes |
+|---|---|---|---|---|
+| 0.1 | 1 | `releases/account_0.1.apk` | 2026-12-15 | First release. Offline-first sync against `https://api.accountant.hayderameen.com/api`. Needs the server changes listed below deployed. |
+
+To make the next one (for example 0.2):
+
+1. In `gradle.properties`, set `APP_VERSION_NAME=0.2` and increase `APP_VERSION_CODE` by one (`2`).
+2. Run `./gradlew releaseApk`. It builds a signed, shrunk release and writes `releases/account_0.2.apk`.
+3. Add a row to the table above.
+
+## Signing
+
+Release APKs are signed with `keystore/release.jks`. Its passwords are in `keystore.properties`. Both files are git-ignored. **Back both up somewhere safe.** If you lose them, your phone will refuse to install later versions as updates: you would have to uninstall the app, which deletes any changes it hasn't synced yet.
+
+## Build and run
+
+Requirements: Android Studio (its bundled JDK is enough) and Android SDK 37.
+
+The server address defaults to `https://api.accountant.hayderameen.com/api` (`ACCOUNTANT_API_URL` in `gradle.properties`). The web app at `accountant.hayderameen.com` uses this same API.
+
+```sh
+cd android_app
+./gradlew releaseApk          # signed release APK in releases/
+./gradlew :app:installDebug   # debug build onto a connected phone or emulator
+# Against a server on your Mac, from the emulator:
+./gradlew :app:installDebug -PACCOUNTANT_API_URL=http://10.0.2.2:4000/api
+```
+
+You can also open the `android_app` folder in Android Studio and press Run. The server address is shown on the sign-in screen, and you can change it there.
+
+On Android 17 and later, connecting to a server on your local network or the emulator host (`10.0.2.2`) requires the "Nearby devices" (local network) permission. The app asks for it when it's needed. A public HTTPS server needs no permission.
+
+## How sync works
+
+- **Local first:** each change updates Room in one database transaction. That transaction also adds an entry to an **outbox** with the matching API request. The screens only read Room, so they never wait for the network.
+- **Push:** WorkManager sends the outbox in order as soon as there's a connection. It also runs a check every 15 minutes and whenever the app is opened.
+  - If a request fails because of the network or a server error, it stays queued and is retried later.
+  - If the server rejects a change outright (a 4xx error), that change is dropped, the server's version is kept, and the reason is shown under **More → Settings & sync**.
+- **Pull:** `GET /api/sync?since=…` returns the records that changed since the last pull, plus the ID of every record that still exists. The app updates or adds the changed records and removes local records the server no longer has. The pull only runs when the outbox is empty, so server data never overwrites changes that haven't been sent yet.
+- **IDs:** new records get a MongoDB ObjectId generated on the phone. A later queued change can refer to a record that hasn't reached the server yet. Sending the same create request twice is harmless: the server returns the existing record.
+- **Same rules as the server:** balances, paying back loans oldest-first, income automations, and the delete restrictions are applied on the phone the same way the server applies them. Numbers therefore look right while offline, and the next pull corrects any difference.
+
+## Server changes this app relies on
+
+- `Authorization: Bearer <token>` is accepted alongside the web app's cookie. Login and signup return the token when the request has `X-Auth-Mode: token`.
+- Create endpoints accept an optional client `_id`. Creating an entity also accepts `initialRecordId`.
+- `GET /api/sync` (`server/src/routes/sync.ts`).
+
+## What's included
+
+Dashboard, ledger with period selection and search, the step-by-step Add wizard, loans (list, detail and recording activity), accounts and categories (each with its own ledger), and editing: memos everywhere, plus amount and date on plain expenses. Settings covers the default currency, sync status and sign-out.
+
+Not ported yet: Stats, Money Manager import, and managing automations. Automations still run: when you add income, the app applies them locally and the server applies them too.
