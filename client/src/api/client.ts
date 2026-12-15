@@ -242,6 +242,27 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
+  updateTransaction: (
+    id: string,
+    data: { memo?: string; amount?: number; date?: string },
+  ) =>
+    request<Transaction>(`/transactions/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  updateLoanTransaction: (id: string, data: { memo: string }) =>
+    request<LoanTransaction>(`/loans/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  updateObligation: (id: string, data: { memo: string }) =>
+    request<Obligation>(`/entities/obligations/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
   deleteTransaction: (id: string) =>
     request<{ ok: boolean }>(`/transactions/${id}`, { method: "DELETE" }),
 
@@ -454,6 +475,8 @@ export interface EntityActivityItem {
   currency: string;
   label: string;
   memo?: string;
+  source?: "obligation" | "transaction" | "loan";
+  sourceId?: string;
 }
 
 export interface Obligation {

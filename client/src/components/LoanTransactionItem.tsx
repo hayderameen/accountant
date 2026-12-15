@@ -1,4 +1,6 @@
-import { formatMoney, type LoanTransaction } from "../api/client";
+import { useState } from "react";
+import { api, formatMoney, type LoanTransaction } from "../api/client";
+import { EditEntrySheet } from "./EditEntrySheet";
 import { FALLBACK_CURRENCY } from "../lib/currencies";
 
 const LOAN_LABELS: Record<LoanTransaction["type"], string> = {
@@ -95,12 +97,17 @@ function DetailLine({
 interface LoanTransactionItemProps {
   loan: LoanTransaction;
   hideDate?: boolean;
+  /** When provided, tapping the row opens a memo editor */
+  onUpdated?: (loan: LoanTransaction) => void;
 }
 
 export function LoanTransactionItem({
   loan,
   hideDate,
+  onUpdated,
 }: LoanTransactionItemProps) {
+  const [editing, setEditing] = useState(false);
+  const editable = Boolean(onUpdated);
   const subtitle = loanTransactionSubtitle(loan, { hideDate });
   const entity = entityDetails(loan);
   const memo = loan.memo?.trim();
@@ -115,7 +122,23 @@ export function LoanTransactionItem({
       style={{
         borderColor: "rgba(100,210,255,0.18)",
         background: "rgba(100,210,255,0.045)",
+        ...(editable ? { cursor: "pointer" } : {}),
       }}
+      role={editable ? "button" : undefined}
+      tabIndex={editable ? 0 : undefined}
+      aria-label={editable ? `Edit ${loanTransactionTitle(loan)}` : undefined}
+      onClick={editable ? () => setEditing(true) : undefined}
+      onKeyDown={
+        editable
+          ? (e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setEditing(true);
+              }
+            }
+          : undefined
+      }
     >
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -184,6 +207,23 @@ export function LoanTransactionItem({
       >
         {amount.text}
       </p>
+      {editing && onUpdated && (
+        <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <EditEntrySheet
+            title={`Edit ${loanTransactionTitle(loan).toLowerCase()}`}
+            subtitle={`${amount.text} · ${loanDate.toLocaleDateString()}`}
+            memo={loan.memo ?? ""}
+            lockedNote="Only the memo can be edited on loan entries."
+            onClose={() => setEditing(false)}
+            onSave={async ({ memo: nextMemo }) => {
+              const updated = await api.updateLoanTransaction(loan._id, {
+                memo: nextMemo,
+              });
+              onUpdated({ ...loan, memo: updated.memo });
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

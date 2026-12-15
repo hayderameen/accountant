@@ -102,6 +102,28 @@ export function DashboardPage() {
     }
   };
 
+  const updateTransaction = (updated: Transaction) =>
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            transactions: prev.transactions.map((t) =>
+              t._id === updated._id ? updated : t,
+            ),
+          }
+        : prev,
+    );
+
+  const updateLoan = (updated: LoanTransaction) =>
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            loans: prev.loans.map((l) => (l._id === updated._id ? updated : l)),
+          }
+        : prev,
+    );
+
   const activePendingLoans = useMemo(
     () =>
       pendingLoans.filter((entity) =>
@@ -229,9 +251,14 @@ export function DashboardPage() {
                     key={item.id}
                     transaction={item.transaction}
                     onDelete={handleDelete}
+                    onUpdated={updateTransaction}
                   />
                 ) : (
-                  <LoanTransactionItem key={item.id} loan={item.loan} />
+                  <LoanTransactionItem
+                    key={item.id}
+                    loan={item.loan}
+                    onUpdated={updateLoan}
+                  />
                 ),
               )
             )}

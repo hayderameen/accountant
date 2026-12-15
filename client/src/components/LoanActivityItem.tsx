@@ -1,6 +1,30 @@
-import { formatMoney, type EntityActivityItem } from "../api/client";
+import { useState } from "react";
+import { api, formatMoney, type EntityActivityItem } from "../api/client";
+import { EditEntrySheet } from "./EditEntrySheet";
 
-export function LoanActivityItem({ item }: { item: EntityActivityItem }) {
+async function saveActivityMemo(item: EntityActivityItem, memo: string) {
+  if (!item.sourceId) throw new Error("This entry cannot be edited");
+  if (item.source === "obligation") {
+    await api.updateObligation(item.sourceId, { memo });
+  } else if (item.source === "loan") {
+    await api.updateLoanTransaction(item.sourceId, { memo });
+  } else if (item.source === "transaction") {
+    await api.updateTransaction(item.sourceId, { memo });
+  } else {
+    throw new Error("This entry cannot be edited");
+  }
+}
+
+export function LoanActivityItem({
+  item,
+  onUpdated,
+}: {
+  item: EntityActivityItem;
+  /** When provided, tapping the row opens a memo editor */
+  onUpdated?: (memo: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const editable = Boolean(onUpdated && item.source && item.sourceId);
   const sign = item.type === "add" ? "+" : "−";
   // Red only when you take on more debt; loan given / repayments stay green
   const isDebtIncrease = item.side === "i_owe" && item.type === "add";
@@ -14,7 +38,25 @@ export function LoanActivityItem({ item }: { item: EntityActivityItem }) {
         : undefined;
 
   return (
-    <div className="list-row items-center">
+    <div
+      className="list-row items-center"
+      style={editable ? { cursor: "pointer" } : undefined}
+      role={editable ? "button" : undefined}
+      tabIndex={editable ? 0 : undefined}
+      aria-label={editable ? `Edit ${item.label}` : undefined}
+      onClick={editable ? () => setEditing(true) : undefined}
+      onKeyDown={
+        editable
+          ? (e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setEditing(true);
+              }
+            }
+          : undefined
+      }
+    >
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">
           <p
@@ -68,6 +110,21 @@ export function LoanActivityItem({ item }: { item: EntityActivityItem }) {
         {sign}
         {formatMoney(item.amount, item.currency)}
       </p>
+      {editing && onUpdated && (
+        <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <EditEntrySheet
+            title={`Edit ${item.label.toLowerCase()}`}
+            subtitle={`${sign}${formatMoney(item.amount, item.currency)} · ${new Date(item.date).toLocaleDateString()}`}
+            memo={item.memo ?? ""}
+            lockedNote="Only the memo can be edited on loan entries."
+            onClose={() => setEditing(false)}
+            onSave={async ({ memo }) => {
+              await saveActivityMemo(item, memo);
+              onUpdated(memo.trim());
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

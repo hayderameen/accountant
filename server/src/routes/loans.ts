@@ -132,4 +132,26 @@ router.post('/', async (req, res) => {
   res.status(201).json({ loan, balancesByCurrency });
 });
 
+const loanMemoSchema = z.object({ memo: z.string() });
+
+/** PATCH /loans/:id – edit the memo of a loan transaction */
+router.patch('/:id', async (req, res) => {
+  const parsed = loanMemoSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  const loan = await LoanTransaction.findOne({ _id: req.params.id, userId: req.userId });
+  if (!loan) {
+    res.status(404).json({ error: 'Loan transaction not found' });
+    return;
+  }
+
+  loan.memo = parsed.data.memo.trim() || undefined;
+  await loan.save();
+  await loan.populate('entityId', 'name direction');
+  res.json(loan);
+});
+
 export default router;

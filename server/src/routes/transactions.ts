@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { Account } from "../models/Account.js";
 import { Transaction } from "../models/Transaction.js";
+import { PaymentBack } from "../models/PaymentBack.js";
 import { requireAuth } from "../middleware/auth.js";
 import { stripUserId } from "../middleware/stripUserId.js";
 import { onIncomeCreated } from "../services/automationEngine.js";
@@ -265,6 +266,88 @@ router.post("/", async (req, res) => {
   }
 
   res.status(201).json(transaction);
+});
+
+const transactionUpdateSchema = z.object({
+  memo: z.string().optional(),
+  amount: z.number().positive().optional(),
+  date: z
+    .string()
+    .datetime()
+    .or(z.string().regex(/^\d{4}-\d{2}-\d{2}/))
+    .optional(),
+});
+
+/**
+ * PATCH /transactions/:id – memo is always editable. Amount and date only for
+ * plain expenses that are not tied to a loan (entity / payment-back).
+ */
+router.patch("/:id", async (req, res) => {
+  const parsed = transactionUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  const transaction = await Transaction.findOne({
+    _id: req.params.id,
+    userId: req.userId,
+  });
+  if (!transaction) {
+    res.status(404).json({ error: "Transaction not found" });
+    return;
+  }
+
+  const { memo, amount, date } = parsed.data;
+  const wantsAmountOrDate = amount !== undefined || date !== undefined;
+
+  if (wantsAmountOrDate) {
+    const linkedToLoan =
+      Boolean(transaction.entityId) ||
+      Boolean(
+        await PaymentBack.exists({
+          userId: req.userId,
+          transactionId: transaction._id,
+        }),
+      );
+    if (transaction.type !== "expense" || linkedToLoan) {
+      res.status(400).json({
+        error:
+          "Only the memo can be edited: amount and date are editable for plain expenses only",
+      });
+      return;
+    }
+  }
+
+  if (amount !== undefined) {
+    const amountCents = Math.round(amount);
+    const delta = amountCents - transaction.amount;
+    if (delta !== 0) {
+      const account = await Account.findOne({
+        _id: transaction.accountId,
+        userId: req.userId,
+      });
+      if (account) {
+        account.balance -= delta;
+        await account.save();
+      }
+      transaction.amount = amountCents;
+    }
+  }
+
+  if (date !== undefined) transaction.date = new Date(date);
+  if (memo !== undefined) {
+    const trimmed = memo.trim();
+    transaction.memo = trimmed || undefined;
+  }
+
+  await transaction.save();
+  const populated = await Transaction.findById(transaction._id)
+    .populate("accountId", "name")
+    .populate("categoryId", "name type")
+    .populate("toAccountId", "name");
+
+  res.json(populated);
 });
 
 router.delete("/:id", async (req, res) => {

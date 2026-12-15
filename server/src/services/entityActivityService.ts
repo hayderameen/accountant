@@ -14,6 +14,10 @@ export interface EntityActivityItem {
   currency: string;
   label: string;
   memo?: string;
+  /** Which record holds the memo, so the client can edit it */
+  source: 'obligation' | 'transaction' | 'loan';
+  /** Id of that record (for payment-backs: the expense transaction) */
+  sourceId?: string;
 }
 
 export async function getEntityActivity(
@@ -53,6 +57,8 @@ export async function getEntityActivity(
       currency,
       label,
       memo: o.memo ?? src?.memo,
+      source: 'obligation',
+      sourceId: o._id.toString(),
     });
   }
 
@@ -63,6 +69,7 @@ export async function getEntityActivity(
 
   for (const pb of paymentBacks) {
     const txn = pb.transactionId as {
+      _id?: { toString(): string };
       date?: Date;
       memo?: string;
       currency?: string;
@@ -76,6 +83,8 @@ export async function getEntityActivity(
       currency: normalizeCurrency(pb.currency ?? txn?.currency, entityDefault),
       label: 'Paid back',
       memo: txn?.memo,
+      source: 'transaction',
+      sourceId: txn?._id?.toString(),
     });
   }
 
@@ -106,6 +115,8 @@ export async function getEntityActivity(
               ? 'Loan taken'
               : 'Paid back',
       memo: lt.memo ?? undefined,
+      source: 'loan',
+      sourceId: lt._id.toString(),
     });
   }
 

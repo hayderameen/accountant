@@ -27,6 +27,28 @@ router.get("/obligations", async (req, res) => {
   res.json(obligations);
 });
 
+/** PATCH /entities/obligations/:id – edit the memo of an obligation (loan taken) */
+router.patch("/obligations/:id", async (req, res) => {
+  const parsed = z.object({ memo: z.string() }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  const obligation = await Obligation.findOne({
+    _id: req.params.id,
+    userId: req.userId,
+  });
+  if (!obligation) {
+    res.status(404).json({ error: "Obligation not found" });
+    return;
+  }
+
+  obligation.memo = parsed.data.memo.trim() || undefined;
+  await obligation.save();
+  res.json(obligation);
+});
+
 const entitySchema = z.object({
   name: z.string().min(1),
   type: z.enum(["person", "charity", "loan", "investment", "other"]).optional(),

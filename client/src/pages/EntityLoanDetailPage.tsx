@@ -53,7 +53,7 @@ export function EntityLoanDetailPage() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const { data, loading, reload } = useCachedQuery<EntityDetailData>(
+  const { data, loading, reload, setData } = useCachedQuery<EntityDetailData>(
     entityId ? `loan-detail:${entityId}` : null,
     async () => {
       const [activityData, accounts] = await Promise.all([
@@ -389,7 +389,24 @@ export function EntityLoanDetailPage() {
                 <p className="section-label mb-2">{day.label}</p>
                 <div className="space-y-2">
                   {day.items.map((item) => (
-                    <LoanActivityItem key={item._id} item={item} />
+                    <LoanActivityItem
+                      key={item._id}
+                      item={item}
+                      onUpdated={(memo) =>
+                        setData((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                activity: prev.activity.map((a) =>
+                                  a._id === item._id
+                                    ? { ...a, memo: memo || undefined }
+                                    : a,
+                                ),
+                              }
+                            : prev,
+                        )
+                      }
+                    />
                   ))}
                 </div>
               </div>

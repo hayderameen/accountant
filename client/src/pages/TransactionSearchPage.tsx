@@ -27,7 +27,7 @@ export function TransactionSearchPage() {
   const query = searchParams.get("q")?.trim() ?? "";
   const [input, setInput] = useState(query);
 
-  const { data, loading, error } = useCachedQuery<Transaction[]>(
+  const { data, loading, error, setData } = useCachedQuery<Transaction[]>(
     query ? `search:${query.toLowerCase()}` : null,
     () => api.searchTransactions(query),
     [query],
@@ -142,6 +142,15 @@ export function TransactionSearchPage() {
                             key={transaction._id}
                             transaction={transaction}
                             hideDate
+                            onUpdated={(updated) =>
+                              setData((prev) =>
+                                prev
+                                  ? prev.map((t) =>
+                                      t._id === updated._id ? updated : t,
+                                    )
+                                  : prev,
+                              )
+                            }
                           />
                         ))}
                       </div>

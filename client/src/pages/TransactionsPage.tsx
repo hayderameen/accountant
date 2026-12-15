@@ -288,6 +288,28 @@ export function TransactionsPage() {
     }
   };
 
+  const updateTransaction = (updated: Transaction) =>
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            transactions: prev.transactions.map((t) =>
+              t._id === updated._id ? updated : t,
+            ),
+          }
+        : prev,
+    );
+
+  const updateLoan = (updated: LoanTransaction) =>
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            loans: prev.loans.map((l) => (l._id === updated._id ? updated : l)),
+          }
+        : prev,
+    );
+
   const handleSearch = (event: FormEvent) => {
     event.preventDefault();
     const query = searchQuery.trim();
@@ -485,12 +507,14 @@ export function TransactionsPage() {
                                   transaction={item.transaction}
                                   hideDate
                                   onDelete={handleDelete}
+                                  onUpdated={updateTransaction}
                                 />
                               ) : (
                                 <LoanTransactionItem
                                   key={item.id}
                                   loan={item.loan}
                                   hideDate
+                                  onUpdated={updateLoan}
                                 />
                               ),
                             )}

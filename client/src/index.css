@@ -256,6 +256,64 @@
     box-shadow: 0 0.5px 0 rgba(255,255,255,0.08) inset;
   }
 
+  /* ── Wizard option tiles ── */
+  .option-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    min-height: 56px;
+    padding: 11px 13px;
+    border-radius: 13px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.055);
+    box-shadow: 0 0.5px 0 rgba(255, 255, 255, 0.06) inset;
+    color: var(--color-paper);
+    font-size: 0.9rem;
+    font-weight: 550;
+    text-align: left;
+    transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
+  }
+
+  .option-tile:hover {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+
+  .option-tile:active {
+    transform: scale(0.985);
+  }
+
+  .option-tile[aria-pressed="true"] {
+    background: rgba(10, 132, 255, 0.16);
+    border-color: rgba(10, 132, 255, 0.45);
+  }
+
+  .option-tile-meta {
+    font-size: 0.74rem;
+    font-weight: 500;
+    color: var(--color-mist);
+  }
+
+  .step-summary {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 9px 13px;
+    border-radius: 11px;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    background: rgba(255, 255, 255, 0.035);
+    text-align: left;
+    transition: background 120ms ease;
+  }
+
+  .step-summary:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
   /* ── Amount semantic colors (Apple palette) ── */
   .amount-in       { color: var(--color-green); }
   .amount-out      { color: var(--color-red); }
