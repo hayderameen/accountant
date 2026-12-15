@@ -9,6 +9,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -47,13 +50,24 @@ import com.hayderameen.accountant.ui.theme.Palette
 import kotlinx.coroutines.launch
 
 @Composable
-fun MoreScreen(openAccounts: () -> Unit, openCategories: () -> Unit, openSearch: () -> Unit, openSettings: () -> Unit) {
+fun MoreScreen(
+    openAccounts: () -> Unit,
+    openCategories: () -> Unit,
+    openSearch: () -> Unit,
+    openSettings: () -> Unit,
+    openStats: () -> Unit,
+    openAutomations: () -> Unit,
+    openImport: () -> Unit,
+) {
     ScreenList {
         item { PageTitle("More") }
         listOf(
+            "Stats" to openStats,
             "Accounts" to openAccounts,
             "Categories" to openCategories,
+            "Automations" to openAutomations,
             "Search transactions" to openSearch,
+            "Import Money Manager" to openImport,
             "Settings & sync" to openSettings,
         ).forEach { (label, open) ->
             item(key = label) {
@@ -257,6 +271,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Text(session?.name.orEmpty(), color = Palette.paper, fontWeight = FontWeight.SemiBold)
                     Text(session?.email.orEmpty(), color = Palette.mist, fontSize = 13.sp)
                     Text("Server: ${session?.apiUrl.orEmpty()}", color = Palette.mist, fontSize = 12.sp)
+                    Text(
+                        if (session?.expired == true) "Session ended · sign in again to sync"
+                        else "Stays signed in: renews automatically while you use the app, ends after 7 days without connecting",
+                        color = if (session?.expired == true) Palette.red else Palette.mist,
+                        fontSize = 12.sp,
+                    )
                 }
             }
         }
@@ -266,6 +286,19 @@ fun SettingsScreen(onBack: () -> Unit) {
                     SectionLabel("Default currency")
                     CurrencyChips(CURRENCIES, session?.defaultCurrency ?: FALLBACK_CURRENCY) { c ->
                         scope.launch { container.repo.setDefaultCurrency(container.prefs, c) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Run income automations on imported Money Manager income",
+                            color = Palette.paperMuted,
+                            fontSize = 14.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = session?.runAutomationsOnImport == true,
+                            onCheckedChange = { on -> scope.launch { container.repo.setRunAutomationsOnImport(container.prefs, on) } },
+                            colors = SwitchDefaults.colors(checkedTrackColor = Palette.green),
+                        )
                     }
                 }
             }

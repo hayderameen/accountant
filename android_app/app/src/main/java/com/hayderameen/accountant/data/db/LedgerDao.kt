@@ -20,6 +20,9 @@ interface LedgerDao {
     @Query("SELECT * FROM parties ORDER BY name COLLATE NOCASE")
     fun parties(): Flow<List<PartyRow>>
 
+    @Query("SELECT * FROM transactions")
+    fun allTransactions(): Flow<List<TxnRow>>
+
     @Query("SELECT * FROM transactions WHERE date BETWEEN :from AND :to ORDER BY date DESC")
     fun transactionsBetween(from: Long, to: Long): Flow<List<TxnRow>>
 
@@ -113,6 +116,9 @@ interface LedgerDao {
 
     @Query("SELECT * FROM payment_backs WHERE transactionId = :transactionId LIMIT 1")
     suspend fun paymentBackForTransaction(transactionId: String): PaymentBackRow?
+
+    @Query("SELECT * FROM automations WHERE id = :id")
+    suspend fun automation(id: String): AutomationRow?
 
     @Query("SELECT * FROM automations WHERE active = 1")
     suspend fun activeAutomations(): List<AutomationRow>

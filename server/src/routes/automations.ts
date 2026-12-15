@@ -6,6 +6,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { stripUserId } from "../middleware/stripUserId.js";
 import { User } from "../models/User.js";
 import { resolveCurrency } from "../lib/currency.js";
+import { clientIdSchema, withClientId } from "../lib/clientId.js";
 
 const router = Router();
 router.use(requireAuth, stripUserId);
@@ -16,6 +17,9 @@ function escapeRegExp(value: string): string {
 
 const automationSchema = z
   .object({
+    _id: clientIdSchema,
+    /** Client id for the entity created from newEntityName (offline apps). */
+    newEntityId: clientIdSchema,
     name: z.string().min(1),
     percentage: z.number().min(0).max(100),
     targetEntityId: z.string().optional(),
@@ -47,7 +51,22 @@ router.post("/", async (req, res) => {
   const data = parsed.data;
   let targetEntityId = data.targetEntityId;
 
-  if (data.newEntityName) {
+  // Replayed request from an offline client: it was already created.
+  if (data._id) {
+    const existing = await Automation.findOne({ _id: data._id, userId: req.userId })
+      .populate("targetEntityId", "name direction type");
+    if (existing) {
+      res.json(existing);
+      return;
+    }
+  }
+  const createdEarlier = data.newEntityId
+    ? await Entity.findOne({ _id: data.newEntityId, userId: req.userId })
+    : null;
+
+  if (createdEarlier) {
+    targetEntityId = createdEarlier._id.toString();
+  } else if (data.newEntityName) {
     const entityName = data.newEntityName.trim();
     const duplicate = await Entity.exists({
       userId: req.userId,
@@ -66,13 +85,18 @@ router.post("/", async (req, res) => {
       undefined,
       user?.settings?.defaultCurrency ?? "PKR",
     );
-    const entity = await Entity.create({
-      userId: req.userId,
-      name: entityName,
-      direction: "i_owe",
-      type: data.entityType ?? "other",
-      currency,
-    });
+    const entity = await Entity.create(
+      withClientId(
+        {
+          userId: req.userId,
+          name: entityName,
+          direction: "i_owe",
+          type: data.entityType ?? "other",
+          currency,
+        },
+        data.newEntityId,
+      ),
+    );
     targetEntityId = entity._id.toString();
   } else {
     const entity = await Entity.findOne({
@@ -85,13 +109,18 @@ router.post("/", async (req, res) => {
     }
   }
 
-  const automation = await Automation.create({
-    userId: req.userId,
-    name: data.name,
-    percentage: data.percentage,
-    targetEntityId,
-    active: true,
-  });
+  const automation = await Automation.create(
+    withClientId(
+      {
+        userId: req.userId,
+        name: data.name,
+        percentage: data.percentage,
+        targetEntityId,
+        active: true,
+      },
+      data._id,
+    ),
+  );
 
   const populated = await automation.populate(
     "targetEntityId",

@@ -23,6 +23,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -40,7 +43,11 @@ import androidx.navigation.compose.rememberNavController
 import com.hayderameen.accountant.ui.RequestLocalNetworkIfNeeded
 import com.hayderameen.accountant.ui.components.LocalContainer
 import com.hayderameen.accountant.ui.components.SyncBanner
+import com.hayderameen.accountant.data.Session
 import com.hayderameen.accountant.ui.screens.AccountLedgerScreen
+import com.hayderameen.accountant.ui.screens.AutomationsScreen
+import com.hayderameen.accountant.ui.screens.ImportScreen
+import com.hayderameen.accountant.ui.screens.StatsScreen
 import com.hayderameen.accountant.ui.screens.AccountsScreen
 import com.hayderameen.accountant.ui.screens.AddScreen
 import com.hayderameen.accountant.ui.screens.AuthScreen
@@ -85,6 +92,9 @@ private object Routes {
     const val CATEGORY = "category/{id}"
     const val SETTINGS = "settings"
     const val SEARCH = "search"
+    const val STATS = "stats"
+    const val AUTOMATIONS = "automations"
+    const val IMPORT = "import"
 }
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -100,17 +110,33 @@ private val tabs = listOf(
 @Composable
 private fun Root() {
     val container = LocalContainer.current
-    // `null` until DataStore answers; avoid flashing the sign-in screen.
+    val scope = rememberCoroutineScope()
+    // `Unit` until DataStore answers; avoid flashing the sign-in screen.
     val session by remember { container.prefs.session }.collectAsStateWithLifecycle(initialValue = Unit as Any?)
-    when (session) {
+    val pending by remember { container.db.dao().outboxCount() }.collectAsStateWithLifecycle(0)
+    // An expired session asks to sign in again, but the user may keep working offline.
+    var workOffline by rememberSaveable { mutableStateOf(false) }
+    when (val current = session) {
         Unit -> Box(Modifier.fillMaxSize())
         null -> AuthScreen()
-        else -> MainScaffold()
+        is Session -> {
+            if (!current.expired) workOffline = false
+            if (current.expired && !workOffline) {
+                AuthScreen(
+                    expired = current,
+                    pendingChanges = pending,
+                    onContinueOffline = { workOffline = true },
+                    onSignOut = { scope.launch { container.signOut() } },
+                )
+            } else {
+                MainScaffold(onSignInAgain = { workOffline = false })
+            }
+        }
     }
 }
 
 @Composable
-private fun MainScaffold() {
+private fun MainScaffold(onSignInAgain: () -> Unit) {
     val container = LocalContainer.current
     val nav = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -134,9 +160,9 @@ private fun MainScaffold() {
                 pending = pending,
                 lastSyncedAt = meta?.lastSyncedAt,
                 error = syncState.error,
-                signedOut = syncState.signedOut,
+                signedOut = session?.expired == true,
                 onSyncNow = {
-                    if (syncState.signedOut) scope.launch { container.signOut() }
+                    if (session?.expired == true) onSignInAgain()
                     else scope.launch { container.sync.syncNow() }
                 },
             )
@@ -156,7 +182,15 @@ private fun MainScaffold() {
                         openCategories = { nav.navigate(Routes.CATEGORIES) },
                         openSearch = { nav.navigate(Routes.SEARCH) },
                         openSettings = { nav.navigate(Routes.SETTINGS) },
+                        openStats = { nav.navigate(Routes.STATS) },
+                        openAutomations = { nav.navigate(Routes.AUTOMATIONS) },
+                        openImport = { nav.navigate(Routes.IMPORT) },
                     )
+                }
+                composable(Routes.STATS) { StatsScreen(onBack = { nav.popBackStack() }) }
+                composable(Routes.AUTOMATIONS) { AutomationsScreen(onBack = { nav.popBackStack() }) }
+                composable(Routes.IMPORT) {
+                    ImportScreen(onBack = { nav.popBackStack() }, onDone = { nav.switchTab(Routes.DASHBOARD) })
                 }
                 composable(Routes.LOAN) { entry ->
                     LoanDetailScreen(entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() })
@@ -195,7 +229,8 @@ private fun BottomBar(nav: NavHostController) {
     // Detail screens highlight the tab they belong to.
     val selected = when (current) {
         Routes.LOAN -> Routes.LOANS
-        Routes.ACCOUNTS, Routes.ACCOUNT, Routes.CATEGORIES, Routes.CATEGORY, Routes.SETTINGS -> Routes.MORE
+        Routes.ACCOUNTS, Routes.ACCOUNT, Routes.CATEGORIES, Routes.CATEGORY, Routes.SETTINGS,
+        Routes.STATS, Routes.AUTOMATIONS, Routes.IMPORT -> Routes.MORE
         Routes.SEARCH -> Routes.LEDGER
         else -> current
     }

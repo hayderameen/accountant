@@ -8,7 +8,8 @@ Each APK handed out gets the next number. Never reuse a number: Android only ins
 
 | Version | Code | APK | Date | Notes |
 |---|---|---|---|---|
-| 0.1 | 1 | `releases/account_0.1.apk` | 2026-12-15 | First release. Offline-first sync against `https://api.accountant.hayderameen.com/api`. Needs the server changes listed below deployed. |
+| 0.1 | 1 | `releases/account_0.1.apk` | 2026-12-15 | First release. Offline-first sync against `https://api.accountant.hayderameen.com/api`. |
+| 0.2 | 2 | `releases/account_0.2.apk` | 2026-12-15 | Stats, automations and Money Manager import. Sessions with auto-renewing tokens (see "Signing in"). Needs the server from the same commit. Updating from 0.1 asks you to sign in once; local data is kept. |
 
 To make the next one (for example 0.2):
 
@@ -38,6 +39,22 @@ You can also open the `android_app` folder in Android Studio and press Run. The 
 
 On Android 17 and later, connecting to a server on your local network or the emulator host (`10.0.2.2`) requires the "Nearby devices" (local network) permission. The app asks for it when it's needed. A public HTTPS server needs no permission.
 
+## Signing in
+
+- Signing in gives the phone two tokens:
+  - an **access token**, valid for 15 minutes and sent with every request;
+  - a **refresh token**, valid for 7 days.
+- The app renews tokens by itself. Before the access token expires, or when the server rejects it, the app trades the refresh token for a new pair. Each new refresh token is again valid for 7 days, so while the app syncs, including the background sync every 15 minutes, you stay signed in.
+- **After 7 days without reaching the server** (or if the session is revoked), the app asks you to sign in again:
+  - Nothing on the phone is lost. Changes made meanwhile stay queued and are sent once you're back in.
+  - You can tap **Continue offline** and keep working; a red banner reminds you to sign in.
+- Tokens are encrypted on the phone with a key kept in the Android Keystore. The server stores only a hash of each refresh token, one record per signed-in phone. MongoDB deletes the record when it expires.
+- Each refresh token works once. If a refresh response gets lost, a retry with the old token is accepted for 2 minutes. After that, the old token showing up again counts as theft, and that phone's session ends.
+- **Sign out** ends the session on the server as well.
+- The web app is unchanged: it still uses its 7-day cookie.
+
+To make the session a fixed 7 days from sign-in, even while in use, change `expiry()` in `server/src/lib/refreshSessions.ts` to keep the session's original expiry.
+
 ## How sync works
 
 - **Local first:** each change updates Room in one database transaction. That transaction also adds an entry to an **outbox** with the matching API request. The screens only read Room, so they never wait for the network.
@@ -50,12 +67,22 @@ On Android 17 and later, connecting to a server on your local network or the emu
 
 ## Server changes this app relies on
 
-- `Authorization: Bearer <token>` is accepted alongside the web app's cookie. Login and signup return the token when the request has `X-Auth-Mode: token`.
-- Create endpoints accept an optional client `_id`. Creating an entity also accepts `initialRecordId`.
+- `Authorization: Bearer <token>` is accepted alongside the web app's cookie. With `X-Auth-Mode: token`, login and signup return `accessToken` and `refreshToken` (with `…ExpiresIn` seconds) instead of setting the cookie.
+- `POST /api/auth/refresh` with `{refreshToken}` rotates the pair. `POST /api/auth/logout` with `{refreshToken}` revokes it. Sessions are in the `refreshsessions` collection (`server/src/lib/refreshSessions.ts`).
+- Create endpoints accept an optional client `_id`. Creating an entity also accepts `initialRecordId`. Creating an automation also accepts `newEntityId`.
 - `GET /api/sync` (`server/src/routes/sync.ts`).
 
 ## What's included
 
-Dashboard, ledger with period selection and search, the step-by-step Add wizard, loans (list, detail and recording activity), accounts and categories (each with its own ledger), and editing: memos everywhere, plus amount and date on plain expenses. Settings covers the default currency, sync status and sign-out.
+Everything the web app has:
+- Dashboard, and the ledger with period selection and search.
+- The step-by-step Add wizard.
+- Loans: list, detail and recording activity.
+- Accounts and categories, each with its own ledger.
+- Editing: memos everywhere, plus amount and date on plain expenses.
+- **Stats:** income vs expenses and loans per currency, as bar, donut and line charts, plus month-to-month comparison. Computed on the phone, so it works offline.
+- **Automations:** create, edit, turn on or off, and delete. Works offline like other changes.
+- **Money Manager import:** pick a `.sqlite` or `.mmbak` backup. This needs a connection, because the server reads the file; the imported data then arrives through sync.
+- **Settings:** default currency, running automations on imported income, sync status, and sign-out.
 
-Not ported yet: Stats, Money Manager import, and managing automations. Automations still run: when you add income, the app applies them locally and the server applies them too.
+Stats offers Month, 3 months, 6 months, Year and All. It has no custom date range yet.

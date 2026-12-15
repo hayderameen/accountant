@@ -199,7 +199,8 @@ fun SyncBanner(
     onSyncNow: () -> Unit,
 ) {
     val (text, color) = when {
-        signedOut -> "Session expired · sign in again to sync" to Palette.red
+        signedOut && pending > 0 -> "Signed out · $pending change${if (pending == 1) "" else "s"} waiting" to Palette.red
+        signedOut -> "Signed out · sync paused" to Palette.red
         running -> "Syncing…" to Palette.blueBright
         pending > 0 && error != null -> "$pending change${if (pending == 1) "" else "s"} waiting · offline" to Palette.orange
         pending > 0 -> "$pending change${if (pending == 1) "" else "s"} waiting to sync" to Palette.orange
@@ -217,7 +218,7 @@ fun SyncBanner(
         Text(text, color = color, fontSize = 12.sp, modifier = Modifier.weight(1f))
         if (!running) {
             Text(
-                "Sync now",
+                if (signedOut) "Sign in" else "Sync now",
                 color = Palette.blueBright,
                 fontSize = 12.sp,
                 modifier = Modifier

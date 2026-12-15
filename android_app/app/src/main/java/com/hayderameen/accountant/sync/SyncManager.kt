@@ -13,6 +13,8 @@ import androidx.work.WorkManager
 import com.hayderameen.accountant.data.Prefs
 import com.hayderameen.accountant.data.api.ApiClient
 import com.hayderameen.accountant.data.api.ApiException
+import com.hayderameen.accountant.data.auth.AuthManager
+import com.hayderameen.accountant.data.auth.SessionExpiredException
 import com.hayderameen.accountant.data.db.AccountRow
 import com.hayderameen.accountant.data.db.AppDatabase
 import com.hayderameen.accountant.data.db.AutomationRow
@@ -43,8 +45,6 @@ data class SyncState(
     val error: String? = null,
     /** Changes the server refused; they were dropped and the server's data kept */
     val rejected: List<String> = emptyList(),
-    /** The saved token no longer works */
-    val signedOut: Boolean = false,
 )
 
 enum class SyncOutcome { Done, Retry, Skipped }
@@ -61,6 +61,7 @@ class SyncManager(
     private val db: AppDatabase,
     private val prefs: Prefs,
     private val api: ApiClient,
+    private val auth: AuthManager,
 ) {
     private val dao = db.dao()
     private val mutex = Mutex()
@@ -95,25 +96,25 @@ class SyncManager(
 
     suspend fun syncNow(): SyncOutcome = mutex.withLock {
         val session = prefs.currentSession() ?: return SyncOutcome.Skipped
+        // Expired login: keep every queued change and wait for the user to sign in again.
+        if (session.expired) return SyncOutcome.Skipped
         _state.update { it.copy(running = true) }
         try {
             // A write can land while we pull; loop until a pull applies cleanly.
             repeat(4) {
-                if (!pushOutbox(session.apiUrl, session.token)) return SyncOutcome.Retry
-                if (pull(session.apiUrl, session.token)) {
-                    _state.update { it.copy(error = null, signedOut = false) }
+                if (!pushOutbox()) return SyncOutcome.Retry
+                if (pull()) {
+                    _state.update { it.copy(error = null) }
                     return SyncOutcome.Done
                 }
             }
             SyncOutcome.Retry
+        } catch (e: SessionExpiredException) {
+            _state.update { it.copy(error = null) }
+            SyncOutcome.Skipped
         } catch (e: ApiException) {
-            if (e.status == 401) {
-                _state.update { it.copy(signedOut = true, error = "Session expired. Sign in again to sync.") }
-                SyncOutcome.Done
-            } else {
-                _state.update { it.copy(error = e.message) }
-                SyncOutcome.Retry
-            }
+            _state.update { it.copy(error = e.message) }
+            SyncOutcome.Retry
         } catch (e: IOException) {
             _state.update { it.copy(error = offlineMessage(e)) }
             SyncOutcome.Retry
@@ -123,11 +124,11 @@ class SyncManager(
     }
 
     /** @return false when a transient failure stopped the push (retry later). */
-    private suspend fun pushOutbox(apiUrl: String, token: String): Boolean {
+    private suspend fun pushOutbox(): Boolean {
         while (true) {
             val op = dao.firstOutboxOp() ?: return true
             try {
-                api.request(apiUrl, op.method, op.path, op.body, token)
+                auth.authorized { url, token -> api.request(url, op.method, op.path, op.body, token) }
                 dao.deleteOutbox(op.seq)
             } catch (e: ApiException) {
                 when {
@@ -154,10 +155,12 @@ class SyncManager(
     }
 
     /** @return false if local changes appeared meanwhile, so the merge was skipped. */
-    private suspend fun pull(apiUrl: String, token: String): Boolean {
+    private suspend fun pull(): Boolean {
         val since = prefs.currentSyncMeta().serverTime
         val query = since?.let { "?since=" + URLEncoder.encode(it, "UTF-8") } ?: ""
-        val response = JSONObject(api.request(apiUrl, "GET", "/sync$query", null, token))
+        val response = JSONObject(
+            auth.authorized { url, token -> api.request(url, "GET", "/sync$query", null, token) },
+        )
         val changes = response.getJSONObject("changes")
         val ids = response.getJSONObject("ids")
 

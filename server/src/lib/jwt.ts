@@ -8,8 +8,17 @@ export interface JwtPayload {
   email: string;
 }
 
+/** Native apps get short-lived access tokens and renew them with a refresh token. */
+export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
+
 export function signToken(payload: JwtPayload): string {
   return jwt.sign(payload, process.env.JWT_SECRET!, { expiresIn: EXPIRES_IN });
+}
+
+export function signAccessToken(payload: JwtPayload): string {
+  return jwt.sign(payload, process.env.JWT_SECRET!, {
+    expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+  });
 }
 
 export function verifyToken(token: string): JwtPayload {

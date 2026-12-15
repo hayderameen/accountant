@@ -2,10 +2,12 @@ package com.hayderameen.accountant
 
 import android.app.Application
 import android.content.Context
+import com.hayderameen.accountant.data.ImportService
 import com.hayderameen.accountant.data.LedgerRepository
 import com.hayderameen.accountant.data.Prefs
-import com.hayderameen.accountant.data.UserInfo
 import com.hayderameen.accountant.data.api.ApiClient
+import com.hayderameen.accountant.data.api.AuthResult
+import com.hayderameen.accountant.data.auth.AuthManager
 import com.hayderameen.accountant.data.db.AppDatabase
 import com.hayderameen.accountant.sync.SyncManager
 import kotlinx.coroutines.CoroutineScope
@@ -32,12 +34,15 @@ class AppContainer(private val context: Context) {
     val db: AppDatabase = AppDatabase.create(context)
     val prefs = Prefs(context)
     val api = ApiClient()
-    val sync = SyncManager(context, db, prefs, api)
+    val auth = AuthManager(prefs, api)
+    val sync = SyncManager(context, db, prefs, api, auth)
     val repo = LedgerRepository(db) { sync.requestSync() }
+    val imports = ImportService(api, auth) { sync.requestSync() }
 
     fun start() {
         scope.launch {
-            if (prefs.currentSession() != null) {
+            val session = prefs.currentSession()
+            if (session != null && !session.expired) {
                 sync.schedulePeriodicSync()
                 sync.requestSync()
             }
@@ -45,25 +50,30 @@ class AppContainer(private val context: Context) {
         // Writes made while a sync was already running would otherwise wait for
         // the next trigger: whenever changes are queued and nothing runs, sync.
         scope.launch {
-            combine(db.dao().outboxCount(), sync.state) { pending, state ->
-                pending > 0 && !state.running && !state.signedOut
+            combine(db.dao().outboxCount(), sync.state, prefs.session) { pending, state, session ->
+                pending > 0 && !state.running && session != null && !session.expired
             }.distinctUntilChanged().collect { needsSync ->
                 if (needsSync) sync.requestSync()
             }
         }
     }
 
-    suspend fun signIn(token: String, user: UserInfo) {
+    /**
+     * Signing in again as the same user (after the session expired) keeps the
+     * local data and the queued changes, which are then sent.
+     */
+    suspend fun signIn(result: AuthResult) {
         // A different account must not see the previous user's cached data.
         val previous = prefs.currentSession()
-        if (previous != null && previous.userId != user.id) clearLocalData()
-        prefs.signIn(token, user)
+        if (previous != null && previous.userId != result.user.id) clearLocalData()
+        prefs.signIn(result.tokens, result.user)
         sync.schedulePeriodicSync()
         sync.requestSync()
     }
 
     suspend fun signOut() {
         sync.cancelAll()
+        auth.revoke(scope)
         clearLocalData()
         prefs.signOut()
     }

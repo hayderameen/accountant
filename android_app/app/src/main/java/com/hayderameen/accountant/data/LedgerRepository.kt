@@ -3,6 +3,7 @@ package com.hayderameen.accountant.data
 import androidx.room.withTransaction
 import com.hayderameen.accountant.data.db.AccountRow
 import com.hayderameen.accountant.data.db.AppDatabase
+import com.hayderameen.accountant.data.db.AutomationRow
 import com.hayderameen.accountant.data.db.CategoryRow
 import com.hayderameen.accountant.data.db.LoanRow
 import com.hayderameen.accountant.data.db.ObligationRow
@@ -426,6 +427,72 @@ class LedgerRepository(
         enqueue("DELETE", "/categories/$id", null, "Delete category ${category.name}")
     }
 
+    // ── Automations ─────────────────────────────────────────────────────
+
+    /**
+     * New income rule. Either targets an existing party or creates a new
+     * "I owe" party named [newPartyName] (the server does the same).
+     */
+    suspend fun createAutomation(
+        name: String,
+        percentage: Double,
+        targetEntityId: String?,
+        newPartyName: String?,
+        newPartyCurrency: String,
+    ): String = write {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) fail("Enter a rule name")
+        if (percentage.isNaN() || percentage <= 0 || percentage > 100) fail("Enter a percentage between 0 and 100")
+        val id = ObjectIds.next()
+        val body = JSONObject().put("_id", id).put("name", cleanName).put("percentage", percentage)
+        val target: String
+        if (newPartyName != null) {
+            val partyName = newPartyName.trim().ifEmpty { cleanName }
+            if (dao.partiesOnce().any { it.name.trim().equals(partyName, ignoreCase = true) }) {
+                fail("An entity with this name already exists")
+            }
+            target = ObjectIds.next()
+            dao.upsertParties(listOf(PartyRow(target, partyName, "i_owe", newPartyCurrency)))
+            body.put("newEntityId", target)
+                .put("newEntityName", partyName)
+                .put("entityCurrency", newPartyCurrency)
+        } else {
+            if (targetEntityId == null) fail("Choose who the money goes to")
+            dao.party(targetEntityId) ?: fail("Entity not found")
+            target = targetEntityId
+            body.put("targetEntityId", target)
+        }
+        dao.upsertAutomations(listOf(AutomationRow(id, cleanName, percentage, target, active = true)))
+        enqueue("POST", "/automations", body, "Add automation $cleanName")
+        id
+    }
+
+    suspend fun setAutomationActive(id: String, active: Boolean) = write {
+        val rule = dao.automation(id) ?: fail("Automation not found")
+        dao.upsertAutomations(listOf(rule.copy(active = active)))
+        enqueue("PATCH", "/automations/$id", JSONObject().put("active", active), "${if (active) "Turn on" else "Turn off"} ${rule.name}")
+    }
+
+    suspend fun updateAutomation(id: String, name: String, percentage: Double) = write {
+        val rule = dao.automation(id) ?: fail("Automation not found")
+        val clean = name.trim()
+        if (clean.isEmpty()) fail("Enter a rule name")
+        if (percentage.isNaN() || percentage <= 0 || percentage > 100) fail("Enter a percentage between 0 and 100")
+        dao.upsertAutomations(listOf(rule.copy(name = clean, percentage = percentage)))
+        enqueue(
+            "PATCH",
+            "/automations/$id",
+            JSONObject().put("name", clean).put("percentage", percentage),
+            "Edit automation $clean",
+        )
+    }
+
+    suspend fun deleteAutomation(id: String) = write {
+        val rule = dao.automation(id) ?: fail("Automation not found")
+        dao.deleteAutomations(listOf(id))
+        enqueue("DELETE", "/automations/$id", null, "Delete automation ${rule.name}")
+    }
+
     // ── Settings ────────────────────────────────────────────────────────
 
     suspend fun setDefaultCurrency(prefs: Prefs, currency: String) {
@@ -433,5 +500,17 @@ class LedgerRepository(
             enqueue("PATCH", "/settings", JSONObject().put("defaultCurrency", currency), "Change default currency")
         }
         prefs.setDefaultCurrency(currency)
+    }
+
+    suspend fun setRunAutomationsOnImport(prefs: Prefs, value: Boolean) {
+        write {
+            enqueue(
+                "PATCH",
+                "/settings",
+                JSONObject().put("runAutomationsOnImport", value),
+                "Change import automation setting",
+            )
+        }
+        prefs.setRunAutomationsOnImport(value)
     }
 }
