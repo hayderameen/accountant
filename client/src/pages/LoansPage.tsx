@@ -55,10 +55,14 @@ export function LoansPage() {
 
   const listEntities = useMemo(() => {
     const source = tab === "pending" ? pendingLoans : takeBack;
-    return source.filter((e) =>
-      e.balancesByCurrency.some((b) => b.balance > 0),
+    // Active on this side, or fully settled (zero net) and created on this side.
+    return source.filter(
+      (e) =>
+        e.balancesByCurrency.some((b) => b.balance > 0) ||
+        (e.direction === tabDirection &&
+          !(e.netByCurrency ?? []).some((b) => b.balance !== 0)),
     );
-  }, [tab, pendingLoans, takeBack]);
+  }, [tab, tabDirection, pendingLoans, takeBack]);
 
   const pendingTotals = useMemo(
     () =>
