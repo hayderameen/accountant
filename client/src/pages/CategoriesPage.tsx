@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { api, type Category } from '../api/client';
 import { SkeletonList } from '../components/Skeleton';
 import { LoadingLabel } from '../components/LoadingLabel';
@@ -125,8 +126,14 @@ export function CategoriesPage() {
         ) : (
           categories.map((c) => (
             <div key={c._id} className="list-row items-center">
-              <span className="text-[var(--color-paper)]">{c.name}</span>
-              <div className="flex gap-2 text-sm">
+              <Link
+                to={`/categories/${c._id}`}
+                className="flex min-w-0 flex-1 items-center gap-2 text-[var(--color-paper)]"
+              >
+                <span className="truncate">{c.name}</span>
+                <span aria-hidden style={{ color: 'var(--color-mist)' }}>›</span>
+              </Link>
+              <div className="flex shrink-0 gap-2 text-sm">
                 <button
                   onClick={() => startEdit(c)}
                   className="text-[var(--color-sage-bright)]"

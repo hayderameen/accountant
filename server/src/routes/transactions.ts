@@ -99,6 +99,7 @@ router.get("/", async (req, res) => {
   const filter: Record<string, unknown> = { userId: req.userId };
 
   if (req.query.accountId) filter.accountId = req.query.accountId;
+  if (req.query.categoryId) filter.categoryId = req.query.categoryId;
   if (req.query.type) filter.type = req.query.type;
   if (req.query.from || req.query.to) {
     filter.date = {};
