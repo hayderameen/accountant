@@ -1,6 +1,8 @@
 package com.hayderameen.accountant
 
+import android.content.Intent
 import android.os.Bundle
+import com.hayderameen.accountant.widget.QuickAddWidget
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
@@ -83,10 +85,23 @@ import com.hayderameen.accountant.ui.theme.Palette
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleWidgetIntent(intent)
+    }
+
+    /** Quick add widget: remember which type to start the Add wizard with. */
+    private fun handleWidgetIntent(intent: Intent?) {
+        val type = intent?.getStringExtra(QuickAddWidget.EXTRA_ADD_TYPE) ?: return
+        (application as AccountantApp).container.addRequest.value = type
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val container = (application as AccountantApp).container
+        // A recreated activity (rotation) still carries the old intent: handle it once.
+        if (savedInstanceState == null) handleWidgetIntent(intent)
         setContent {
             AccountantTheme {
                 CompositionLocalProvider(LocalContainer provides container) {
@@ -171,6 +186,19 @@ private fun MainScaffold(onSignInAgain: () -> Unit) {
 
     // Coming back to the app: push anything pending and pull fresh data.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { container.sync.requestSync() }
+    // Widget tap: drop any detail screen and jump straight to Add (no slide).
+    // The type goes to the Add screen only once it is showing, so nothing cancels the jump.
+    val addRequest by container.addRequest.collectAsStateWithLifecycle()
+    var addType by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(addRequest) {
+        val type = addRequest ?: return@LaunchedEffect
+        if (nav.currentBackStackEntry?.destination?.route != Routes.HOME) {
+            nav.popBackStack(Routes.HOME, inclusive = false)
+        }
+        pager.scrollToPage(tabs.indexOfFirst { it.route == Routes.ADD })
+        addType = type
+        container.addRequest.value = null
+    }
     // Swiping away from Add should not leave its keyboard open.
     LaunchedEffect(pager.settledPage) { focus.clearFocus() }
 
@@ -234,7 +262,11 @@ private fun MainScaffold(onSignInAgain: () -> Unit) {
                                     openLoans = { showTab(Routes.LOANS) },
                                 )
                                 Routes.LEDGER -> LedgerScreen(openSearch = { nav.navigate(Routes.SEARCH) })
-                                Routes.ADD -> AddScreen(onSaved = { showTab(Routes.DASHBOARD) })
+                                Routes.ADD -> AddScreen(
+                                    onSaved = { showTab(Routes.DASHBOARD) },
+                                    requestedType = addType,
+                                    onRequestHandled = { addType = null },
+                                )
                                 Routes.LOANS -> LoansScreen(openLoan = { nav.navigate("loan/$it") })
                                 Routes.MORE -> MoreScreen(
                                     openAccounts = { nav.navigate(Routes.ACCOUNTS) },

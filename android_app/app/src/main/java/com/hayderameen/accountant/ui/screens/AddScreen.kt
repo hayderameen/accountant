@@ -89,7 +89,12 @@ private fun PartySummary.owedToMe(currency: String) =
  * collapse into summary rows that can be tapped to change.
  */
 @Composable
-fun AddScreen(onSaved: () -> Unit) {
+fun AddScreen(
+    onSaved: () -> Unit,
+    /** From the home screen widget: start with this type chosen ("Expense", ...). */
+    requestedType: String? = null,
+    onRequestHandled: () -> Unit = {},
+) {
     val container = LocalContainer.current
     val dao = container.db.dao()
     val scope = rememberCoroutineScope()
@@ -221,6 +226,13 @@ fun AddScreen(onSaved: () -> Unit) {
                 saving = false
             }
         }
+    }
+
+    // Widget button: start over with that type picked, so the next step is the account.
+    LaunchedEffect(requestedType) {
+        val requested = AddType.entries.firstOrNull { it.name == requestedType } ?: return@LaunchedEffect
+        reset(requested, typeChosen = true)
+        onRequestHandled()
     }
 
     val summaryScroll = rememberScrollState()

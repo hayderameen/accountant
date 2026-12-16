@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Accountant</string>
+    <string name="widget_quick_add_label">Quick add</string>
+    <string name="widget_quick_add_description">Start adding an expense, income, transfer or repayment in one tap.</string>
 </resources>

@@ -12,6 +12,7 @@ Each APK handed out gets the next number. Never reuse a number: Android only ins
 | 0.2 | 2 | `releases/account_0.2.apk` | 2026-12-15 | Stats, automations and Money Manager import. Sessions with auto-renewing tokens (see "Signing in"). Needs the server from the same commit. Updating from 0.1 asks you to sign in once; local data is kept. |
 | 0.3 | 3 | `releases/account_0.3.apk` | 2026-12-16 | Add wizard starts with a colored type step and has "Continue" buttons above the tab bar for currency and loan. Text fields start with a capital. Screens slide like the my-pr app. Swipe left and right between tabs. Settled people/entities can be deleted from Loans. Needs the server from the same commit. Updating keeps local data and queued changes. |
 | 0.4 | 4 | `releases/account_0.4.apk` | 2026-12-16 | Add wizard choices sit at the bottom, within thumb reach; long lists scroll inside at most half the screen. Ledger summary shows income and expenses on separate lines, and each loan figure in its own box. Same server as 0.3. |
+| 0.5 | 5 | `releases/account_0.5.apk` | 2026-12-16 | "Quick add" home screen widget: Expense, Income, Transfer and Repay buttons that open Add with that type chosen. Same server as 0.3. |
 
 To make the next one (for example 0.2):
 
@@ -86,6 +87,7 @@ Everything the web app has:
 - **Automations:** create, edit, turn on or off, and delete. Works offline like other changes.
 - **Money Manager import:** pick a `.sqlite` or `.mmbak` backup. This needs a connection, because the server reads the file; the imported data then arrives through sync.
 - **Deleting people/entities:** possible from Loans once nothing is owed either way, in any currency, and no automation sends money to them. They disappear from lists and pickers, but their past loans stay in the ledger and stats, and the name can be used again. The server keeps the entity with a `deletedAt` time.
+- **Quick add widget (home screen, 4×1):** the four buttons from the first Add step. Each opens Add with that type chosen, straight at picking the account. Add it from the home screen: long-press, Widgets, Accountant. If you force-stop the app, Android disables the widget's buttons until the app is opened once.
 - **Settings:** default currency, running automations on imported income, sync status, and sign-out.
 
 Stats offers Month, 3 months, 6 months, Year and All. It has no custom date range yet.

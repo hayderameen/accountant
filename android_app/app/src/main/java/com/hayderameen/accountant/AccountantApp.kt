@@ -10,9 +10,11 @@ import com.hayderameen.accountant.data.api.AuthResult
 import com.hayderameen.accountant.data.auth.AuthManager
 import com.hayderameen.accountant.data.db.AppDatabase
 import com.hayderameen.accountant.sync.SyncManager
+import com.hayderameen.accountant.widget.QuickAddWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -25,6 +27,7 @@ class AccountantApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.start()
+        QuickAddWidget.refreshAll(this)
     }
 }
 
@@ -38,6 +41,9 @@ class AppContainer(private val context: Context) {
     val sync = SyncManager(context, db, prefs, api, auth)
     val repo = LedgerRepository(db) { sync.requestSync() }
     val imports = ImportService(api, auth) { sync.requestSync() }
+
+    /** Add type asked for from the home screen widget, until the Add screen takes it. */
+    val addRequest = MutableStateFlow<String?>(null)
 
     fun start() {
         scope.launch {
