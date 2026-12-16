@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -220,184 +223,200 @@ fun AddScreen(onSaved: () -> Unit) {
         }
     }
 
-    val scroll = rememberScrollState()
-    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
-    // Keep the active input and its button (Next / Save) above the keyboard.
-    LaunchedEffect(step, imeBottom) {
-        if (step == Step.Amount || step == Step.Details) scroll.animateScrollTo(scroll.maxValue)
-    }
-
+    val summaryScroll = rememberScrollState()
     val list = steps()
     val current = if (step in list) step else list.first { it !in reached || !isValid(it) }
     val index = list.indexOf(current)
 
+    // Choices live at the bottom of the screen, within thumb reach. Long lists
+    // scroll inside at most half the screen height.
+    val density = LocalDensity.current
+    val optionsMaxHeight = with(density) { (LocalWindowInfo.current.containerSize.height * 0.5f).toDp() }
+
     Column(Modifier.fillMaxSize().imePadding()) {
-    Column(
-        Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .verticalScroll(scroll)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        PageTitle("Add")
-
-        if (accounts.isEmpty() && current != Step.Type) {
-            Panel {
-                SectionLabel("Create your first account")
-                Field(newAccountName, { newAccountName = it }, "e.g. Cash")
-                PrimaryButton("Add account", enabled = newAccountName.isNotBlank(), onClick = {
-                    scope.launch {
-                        runCatching { container.repo.createAccount(newAccountName, 0, defaultCurrency) }
-                            .onSuccess { accountId = it; newAccountName = "" }
-                            .onFailure { error = it.message }
-                    }
-                })
-            }
-            return@Column
-        }
-
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            list.forEachIndexed { i, _ ->
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(if (i <= index) Palette.blue else Color(0x1AFFFFFF)),
-                )
-            }
-        }
-
-        list.forEachIndexed { i, s ->
-            if (s == current) {
-                Panel {
-                    SectionLabel("Step ${i + 1} of ${list.size} · ${s.prompt}")
-                    when (s) {
-                        Step.Type -> TileGrid(AddType.entries, columns = 2) { t ->
-                            OptionTile(t.label, meta = t.hint, accent = t.color, selected = Step.Type in reached && t == type) {
-                                if (t != type || Step.Type !in reached) reset(t, typeChosen = true) else complete(Step.Type)
-                            }
-                        }
-                        Step.Account -> TileGrid(accounts, columns = 2) { a ->
-                            OptionTile(a.name, meta = formatMoney(a.balance, a.currency), selected = a.id == accountId) {
-                                accountId = a.id
-                                if (toAccountId == a.id) toAccountId = ""
-                                complete(Step.Account)
-                            }
-                        }
-                        Step.ToAccount -> {
-                            val options = accounts.filter { it.id != accountId }
-                            if (options.isEmpty()) Text("Add another account to make a transfer.", color = Palette.mist)
-                            TileGrid(options, columns = 2) { a ->
-                                OptionTile(a.name, meta = formatMoney(a.balance, a.currency), selected = a.id == toAccountId) {
-                                    toAccountId = a.id
-                                    complete(Step.ToAccount)
-                                }
-                            }
-                        }
-                        Step.Category -> TileGrid(categories.map { it.id to it.name } + ("" to "No category"), columns = 2) { (id, name) ->
-                            OptionTile(
-                                name,
-                                meta = if (id.isEmpty()) "Skip" else null,
-                                selected = if (id.isEmpty()) Step.Category in reached && categoryId.isEmpty() else id == categoryId,
-                            ) {
-                                categoryId = id
-                                complete(Step.Category)
-                            }
-                        }
-                        Step.Currency -> {
-                            val options = currencyOptions()
-                            if (options.isEmpty()) Text("Nobody owes you money right now.", color = Palette.mist)
-                            TileGrid(options, columns = 3) { c ->
-                                OptionTile(c, selected = c == currency) {
-                                    if (c != currency) {
-                                        currency = c
-                                        entityId = ""
-                                        reached = reached - Step.Loan - Step.Entity
-                                    }
-                                    complete(Step.Currency)
-                                }
-                            }
-                        }
-                        Step.Loan -> {
-                            Text("Pick who you're paying back, or continue below for a regular expense.", color = Palette.mist, fontSize = 13.sp)
-                            TileGrid(pendingFor(currency), columns = 2) { p ->
-                                OptionTile(p.party.name, meta = "${formatMoney(p.owed(currency), currency)} left", selected = p.party.id == entityId) {
-                                    entityId = p.party.id
-                                    complete(Step.Loan)
-                                }
-                            }
-                        }
-                        Step.Entity -> {
-                            val options = takeBackFor(currency)
-                            if (options.isEmpty()) Text("Nobody owes you $currency.", color = Palette.mist)
-                            TileGrid(options, columns = 2) { p ->
-                                OptionTile(p.party.name, meta = "${formatMoney(p.owedToMe(currency), currency)} owed", selected = p.party.id == entityId) {
-                                    entityId = p.party.id
-                                    complete(Step.Entity)
-                                }
-                            }
-                        }
-                        Step.Amount -> AmountStep(
-                            currency = currency,
-                            value = amountText,
-                            onValueChange = { amountText = it; error = null },
-                            max = maxAmount(),
-                            error = error,
-                            onNext = {
-                                val message = amountError()
-                                if (message != null) error = message else complete(Step.Amount)
-                            },
+        Column(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)) {
+            PageTitle("Add")
+            if (accounts.isNotEmpty() || current == Step.Type) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    list.forEachIndexed { i, _ ->
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (i <= index) Palette.blue else Color(0x1AFFFFFF)),
                         )
-                        Step.Details -> {
-                            val focus = remember { FocusRequester() }
-                            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-                            Field(memo, { memo = it }, "Memo", focusRequester = focus, onDone = { save() })
-                            error?.let { ErrorBox(it) }
-                            val cents = parseCents(amountText)
-                            PrimaryButton(
-                                text = if (cents != null) "Save ${formatMoney(cents, currency)}" else "Save",
-                                loading = saving,
-                                onClick = { save() },
+                    }
+                }
+            }
+        }
+
+        // Finished steps, stacked from the bottom up against the active step.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val available = maxHeight
+            // Newest answers sit right above the active step: keep them in view,
+            // also when the keyboard opens and this area shrinks.
+            LaunchedEffect(current, reached.size, available) { summaryScroll.animateScrollTo(summaryScroll.maxValue) }
+            Column(Modifier.fillMaxSize().verticalScroll(summaryScroll)) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = available)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+                ) {
+                    if (accounts.isNotEmpty() || current == Step.Type) {
+                        list.filter { it != current && it in reached }.forEach { s ->
+                            StepSummary(
+                                s.title,
+                                if (s == Step.Type) type.label else summaryValue(s, accounts, categories, currency, summaries, entityId, accountId, toAccountId, categoryId, amountText),
+                                valueColor = if (s == Step.Type) type.color else Palette.paper,
+                            ) {
+                                error = null
+                                step = s
+                            }
+                        }
+                        if (type == AddType.Repayment && Step.Type in reached) {
+                            Text("Repayments don't count as income.", color = Palette.mist, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        Column(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 8.dp)) {
+            if (accounts.isEmpty() && current != Step.Type) {
+                Panel {
+                    SectionLabel("Create your first account")
+                    Field(newAccountName, { newAccountName = it }, "e.g. Cash")
+                    PrimaryButton("Add account", enabled = newAccountName.isNotBlank(), onClick = {
+                        scope.launch {
+                            runCatching { container.repo.createAccount(newAccountName, 0, defaultCurrency) }
+                                .onSuccess { accountId = it; newAccountName = "" }
+                                .onFailure { error = it.message }
+                        }
+                    })
+                }
+            } else {
+                val s = current
+                Panel {
+                    SectionLabel("Step ${index + 1} of ${list.size} · ${s.prompt}")
+                    Column(
+                        Modifier.heightIn(max = optionsMaxHeight).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        when (s) {
+                            Step.Type -> TileGrid(AddType.entries, columns = 2) { t ->
+                                OptionTile(t.label, meta = t.hint, accent = t.color, selected = Step.Type in reached && t == type) {
+                                    if (t != type || Step.Type !in reached) reset(t, typeChosen = true) else complete(Step.Type)
+                                }
+                            }
+                            Step.Account -> TileGrid(accounts, columns = 2) { a ->
+                                OptionTile(a.name, meta = formatMoney(a.balance, a.currency), selected = a.id == accountId) {
+                                    accountId = a.id
+                                    if (toAccountId == a.id) toAccountId = ""
+                                    complete(Step.Account)
+                                }
+                            }
+                            Step.ToAccount -> {
+                                val options = accounts.filter { it.id != accountId }
+                                if (options.isEmpty()) Text("Add another account to make a transfer.", color = Palette.mist)
+                                TileGrid(options, columns = 2) { a ->
+                                    OptionTile(a.name, meta = formatMoney(a.balance, a.currency), selected = a.id == toAccountId) {
+                                        toAccountId = a.id
+                                        complete(Step.ToAccount)
+                                    }
+                                }
+                            }
+                            Step.Category -> TileGrid(categories.map { it.id to it.name } + ("" to "No category"), columns = 2) { (id, name) ->
+                                OptionTile(
+                                    name,
+                                    meta = if (id.isEmpty()) "Skip" else null,
+                                    selected = if (id.isEmpty()) Step.Category in reached && categoryId.isEmpty() else id == categoryId,
+                                ) {
+                                    categoryId = id
+                                    complete(Step.Category)
+                                }
+                            }
+                            Step.Currency -> {
+                                val options = currencyOptions()
+                                if (options.isEmpty()) Text("Nobody owes you money right now.", color = Palette.mist)
+                                TileGrid(options, columns = 3) { c ->
+                                    OptionTile(c, selected = c == currency) {
+                                        if (c != currency) {
+                                            currency = c
+                                            entityId = ""
+                                            reached = reached - Step.Loan - Step.Entity
+                                        }
+                                        complete(Step.Currency)
+                                    }
+                                }
+                            }
+                            Step.Loan -> {
+                                Text("Pick who you're paying back, or continue below for a regular expense.", color = Palette.mist, fontSize = 13.sp)
+                                TileGrid(pendingFor(currency), columns = 2) { p ->
+                                    OptionTile(p.party.name, meta = "${formatMoney(p.owed(currency), currency)} left", selected = p.party.id == entityId) {
+                                        entityId = p.party.id
+                                        complete(Step.Loan)
+                                    }
+                                }
+                            }
+                            Step.Entity -> {
+                                val options = takeBackFor(currency)
+                                if (options.isEmpty()) Text("Nobody owes you $currency.", color = Palette.mist)
+                                TileGrid(options, columns = 2) { p ->
+                                    OptionTile(p.party.name, meta = "${formatMoney(p.owedToMe(currency), currency)} owed", selected = p.party.id == entityId) {
+                                        entityId = p.party.id
+                                        complete(Step.Entity)
+                                    }
+                                }
+                            }
+                            Step.Amount -> AmountStep(
+                                currency = currency,
+                                value = amountText,
+                                onValueChange = { amountText = it; error = null },
+                                max = maxAmount(),
+                                error = error,
+                                onNext = {
+                                    val message = amountError()
+                                    if (message != null) error = message else complete(Step.Amount)
+                                },
                             )
+                            Step.Details -> {
+                                val focus = remember { FocusRequester() }
+                                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                                Field(memo, { memo = it }, "Memo", focusRequester = focus, onDone = { save() })
+                                error?.let { ErrorBox(it) }
+                                val cents = parseCents(amountText)
+                                PrimaryButton(
+                                    text = if (cents != null) "Save ${formatMoney(cents, currency)}" else "Save",
+                                    loading = saving,
+                                    onClick = { save() },
+                                )
+                            }
                         }
                     }
                     if (error != null && s != Step.Amount && s != Step.Details) ErrorBox(error!!)
                 }
-            } else if (s in reached) {
-                StepSummary(
-                    s.title,
-                    if (s == Step.Type) type.label else summaryValue(s, accounts, categories, currency, summaries, entityId, accountId, toAccountId, categoryId, amountText),
-                    valueColor = if (s == Step.Type) type.color else Palette.paper,
-                ) {
-                    error = null
-                    step = s
-                }
             }
         }
-        if (type == AddType.Repayment && Step.Type in reached) {
-            Text("Repayments don't count as income.", color = Palette.mist, fontSize = 13.sp)
-        }
-        Spacer(Modifier.height(24.dp))
-    }
 
-    // Steps with a default answer: continue with it from a button that stays above the tab bar.
-    if (accounts.isNotEmpty()) when (current) {
-        Step.Currency -> BottomAction(
-            text = "Continue with $currency",
-            enabled = currency in currencyOptions(),
-            onClick = { complete(Step.Currency) },
-        )
-        Step.Loan -> BottomAction(
-            text = "Continue without a loan repayment",
-            onClick = {
-                entityId = ""
-                complete(Step.Loan)
-            },
-        )
-        else -> {}
-    }
+        // Steps with a default answer: continue with it from a button above the tab bar.
+        if (accounts.isNotEmpty()) when (current) {
+            Step.Currency -> BottomAction(
+                text = "Continue with $currency",
+                enabled = currency in currencyOptions(),
+                onClick = { complete(Step.Currency) },
+            )
+            Step.Loan -> BottomAction(
+                text = "Continue without a loan repayment",
+                onClick = {
+                    entityId = ""
+                    complete(Step.Loan)
+                },
+            )
+            else -> {}
+        }
     }
 }
 

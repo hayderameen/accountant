@@ -1,6 +1,10 @@
 package com.hayderameen.accountant.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -108,12 +112,10 @@ fun PeriodSelector(period: Period, onChange: (Period) -> Unit) {
 
 @Composable
 private fun IncomeExpenseLine(t: CurrencyTotals) {
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         SectionLabel(t.currency)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (t.income > 0) Text("+${formatMoney(t.income, t.currency)}", color = Palette.green, fontSize = 13.5.sp)
-            if (t.expense > 0) Text("−${formatMoney(t.expense, t.currency)}", color = Palette.red, fontSize = 13.5.sp)
-        }
+        if (t.income > 0) Text("+${formatMoney(t.income, t.currency)}", color = Palette.green, fontSize = 13.5.sp)
+        if (t.expense > 0) Text("−${formatMoney(t.expense, t.currency)}", color = Palette.red, fontSize = 13.5.sp)
         Text(
             "Net ${if (t.net >= 0) "+" else "−"}${formatMoney(kotlin.math.abs(t.net), t.currency)}",
             color = (if (t.net >= 0) Palette.green else Palette.red).copy(alpha = 0.75f),
@@ -122,9 +124,10 @@ private fun IncomeExpenseLine(t: CurrencyTotals) {
     }
 }
 
+/** One tinted box per loan figure: its label on top, the amount below. */
 @Composable
 private fun LoanTotalsBlock(t: LoanTotals) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(t.currency)
         listOf(
             Triple("Taken", t.borrowed, Palette.orange),
@@ -132,9 +135,18 @@ private fun LoanTotalsBlock(t: LoanTotals) {
             Triple("Paid back", t.borrowedRepaid, Palette.red),
             Triple("Repaid to me", t.lentRepaid, Palette.green),
         ).filter { it.second > 0 }.forEach { (label, amount, color) ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(label, color = color, fontSize = 12.5.sp)
-                Text(formatMoney(amount, t.currency), color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            val shape = RoundedCornerShape(10.dp)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(color.copy(alpha = 0.08f))
+                    .border(1.dp, color.copy(alpha = 0.22f), shape)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(label, color = color.copy(alpha = 0.85f), fontSize = 12.sp)
+                Text(formatMoney(amount, t.currency), color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

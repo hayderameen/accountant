@@ -24,6 +24,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -192,7 +193,9 @@ private fun MainScaffold(onSignInAgain: () -> Unit) {
         containerColor = Palette.ink,
         bottomBar = { BottomBar(nav, pager.currentPage, ::showTab) },
     ) { padding ->
-        Column(Modifier.padding(padding)) {
+        // consumeWindowInsets: screens using imePadding then subtract the tab bar
+        // the keyboard covers, instead of adding the two together.
+        Column(Modifier.padding(padding).consumeWindowInsets(padding)) {
             SyncBanner(
                 running = syncState.running,
                 pending = pending,
