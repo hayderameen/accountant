@@ -2,7 +2,7 @@ package com.hayderameen.accountant
 
 import android.content.Intent
 import android.os.Bundle
-import com.hayderameen.accountant.widget.QuickAddWidget
+import com.hayderameen.accountant.widget.QuickAddWidgetBase
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
 
     /** Quick add widget: remember which type to start the Add wizard with. */
     private fun handleWidgetIntent(intent: Intent?) {
-        val type = intent?.getStringExtra(QuickAddWidget.EXTRA_ADD_TYPE) ?: return
+        val type = intent?.getStringExtra(QuickAddWidgetBase.EXTRA_ADD_TYPE) ?: return
         (application as AccountantApp).container.addRequest.value = type
     }
 

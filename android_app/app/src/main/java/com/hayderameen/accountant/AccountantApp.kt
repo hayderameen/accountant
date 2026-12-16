@@ -10,7 +10,7 @@ import com.hayderameen.accountant.data.api.AuthResult
 import com.hayderameen.accountant.data.auth.AuthManager
 import com.hayderameen.accountant.data.db.AppDatabase
 import com.hayderameen.accountant.sync.SyncManager
-import com.hayderameen.accountant.widget.QuickAddWidget
+import com.hayderameen.accountant.widget.QuickAddWidgetBase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +27,7 @@ class AccountantApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.start()
-        QuickAddWidget.refreshAll(this)
+        QuickAddWidgetBase.refreshAll(this)
     }
 }
 
