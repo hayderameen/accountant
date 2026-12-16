@@ -38,6 +38,9 @@ data class PartySummary(
         get() = net.filter { it.balance > 0 }.map { it.currency to it.balance }
 
     val isSettled: Boolean get() = net.none { it.balance != 0L }
+
+    /** Nothing owed either way, in any currency: the party may be deleted. */
+    val canDelete: Boolean get() = net.all { it.theyOweMe == 0L && it.iOwe == 0L }
 }
 
 /** Loan-ledger side only: loan_given − repayment_received. */

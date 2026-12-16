@@ -33,6 +33,8 @@ data class PartyRow(
     /** Side the party was created on: "i_owe" | "they_owe_me" */
     val direction: String,
     val currency: String,
+    /** Deleted once settled: hidden from lists and pickers, kept for history. */
+    val deletedAt: Long? = null,
 )
 
 @Entity(

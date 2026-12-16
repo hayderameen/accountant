@@ -22,7 +22,9 @@ import kotlinx.coroutines.flow.map
  */
 
 fun LedgerDao.partySummariesFlow(): Flow<List<PartySummary>> =
-    combine(parties(), loans(), obligations()) { p, l, o -> partySummaries(p, l, o) }
+    combine(parties(), loans(), obligations()) { p, l, o ->
+        partySummaries(p.filter { it.deletedAt == null }, l, o)
+    }
 
 @Composable
 fun rememberPartySummaries(): List<PartySummary> {

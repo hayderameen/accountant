@@ -18,6 +18,12 @@ const entitySchema = new Schema(
     direction: { type: String, enum: ["i_owe", "they_owe_me"], required: true },
     currency: { type: String, default: "PKR" },
     notes: { type: String, trim: true },
+    /**
+     * Set when the user deletes a settled entity. It disappears from lists and
+     * pickers, but past loans and transactions keep pointing at it, so the
+     * ledger and stats stay correct. Its name can be used again.
+     */
+    deletedAt: { type: Date },
   },
   { timestamps: true },
 );

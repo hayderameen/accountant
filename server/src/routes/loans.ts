@@ -43,7 +43,7 @@ router.get('/', async (req, res) => {
 
 router.get('/balances', async (req, res) => {
   const direction = req.query.direction as string | undefined;
-  const filter: Record<string, unknown> = { userId: req.userId };
+  const filter: Record<string, unknown> = { userId: req.userId, deletedAt: null };
   if (direction === 'i_owe' || direction === 'they_owe_me') {
     filter.direction = direction;
   }

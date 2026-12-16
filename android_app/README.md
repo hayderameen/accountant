@@ -10,6 +10,7 @@ Each APK handed out gets the next number. Never reuse a number: Android only ins
 |---|---|---|---|---|
 | 0.1 | 1 | `releases/account_0.1.apk` | 2026-12-15 | First release. Offline-first sync against `https://api.accountant.hayderameen.com/api`. |
 | 0.2 | 2 | `releases/account_0.2.apk` | 2026-12-15 | Stats, automations and Money Manager import. Sessions with auto-renewing tokens (see "Signing in"). Needs the server from the same commit. Updating from 0.1 asks you to sign in once; local data is kept. |
+| 0.3 | 3 | `releases/account_0.3.apk` | 2026-12-16 | Add wizard starts with a colored type step and has "Continue" buttons above the tab bar for currency and loan. Text fields start with a capital. Screens slide like the my-pr app. Swipe left and right between tabs. Settled people/entities can be deleted from Loans. Needs the server from the same commit. Updating keeps local data and queued changes. |
 
 To make the next one (for example 0.2):
 
@@ -83,6 +84,7 @@ Everything the web app has:
 - **Stats:** income vs expenses and loans per currency, as bar, donut and line charts, plus month-to-month comparison. Computed on the phone, so it works offline.
 - **Automations:** create, edit, turn on or off, and delete. Works offline like other changes.
 - **Money Manager import:** pick a `.sqlite` or `.mmbak` backup. This needs a connection, because the server reads the file; the imported data then arrives through sync.
+- **Deleting people/entities:** possible from Loans once nothing is owed either way, in any currency, and no automation sends money to them. They disappear from lists and pickers, but their past loans stay in the ledger and stats, and the name can be used again. The server keeps the entity with a `deletedAt` time.
 - **Settings:** default currency, running automations on imported income, sync status, and sign-out.
 
 Stats offers Month, 3 months, 6 months, Year and All. It has no custom date range yet.

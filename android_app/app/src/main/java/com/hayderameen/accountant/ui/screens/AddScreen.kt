@@ -56,9 +56,15 @@ import com.hayderameen.accountant.ui.rememberPartySummaries
 import com.hayderameen.accountant.ui.theme.Palette
 import kotlinx.coroutines.launch
 
-private enum class AddType(val label: String) { Expense("Expense"), Income("Income"), Transfer("Transfer"), Repayment("Repayment") }
+private enum class AddType(val label: String, val hint: String, val color: Color) {
+    Expense("Expense", "Money going out", Palette.red),
+    Income("Income", "Money coming in", Palette.green),
+    Transfer("Transfer", "Between your accounts", Palette.blueBright),
+    Repayment("Repayment", "Someone paid you back", Palette.orange),
+}
 
 private enum class Step(val title: String, val prompt: String) {
+    Type("Type", "What are you adding?"),
     Account("Account", "Which account?"),
     ToAccount("To account", "Transfer to which account?"),
     Category("Category", "Pick a category"),
@@ -91,7 +97,7 @@ fun AddScreen(onSaved: () -> Unit) {
     val summaries = rememberPartySummaries()
 
     var type by remember { mutableStateOf(AddType.Expense) }
-    var step by remember { mutableStateOf(Step.Account) }
+    var step by remember { mutableStateOf(Step.Type) }
     var reached by remember { mutableStateOf(setOf<Step>()) }
     var accountId by remember { mutableStateOf("") }
     var toAccountId by remember { mutableStateOf("") }
@@ -106,10 +112,11 @@ fun AddScreen(onSaved: () -> Unit) {
 
     LaunchedEffect(defaultCurrency) { if (reached.isEmpty()) currency = defaultCurrency }
 
-    fun reset(newType: AddType) {
+    /** Start over. [typeChosen] keeps the type step done (when the user just picked a type). */
+    fun reset(newType: AddType, typeChosen: Boolean = false) {
         type = newType
-        step = Step.Account
-        reached = emptySet()
+        step = if (typeChosen) Step.Account else Step.Type
+        reached = if (typeChosen) setOf(Step.Type) else emptySet()
         toAccountId = ""
         categoryId = ""
         entityId = ""
@@ -128,11 +135,11 @@ fun AddScreen(onSaved: () -> Unit) {
         else listOf(defaultCurrency) + CURRENCIES.filter { it != defaultCurrency }
 
     fun steps(): List<Step> = when (type) {
-        AddType.Transfer -> listOf(Step.Account, Step.ToAccount, Step.Currency, Step.Amount, Step.Details)
-        AddType.Repayment -> listOf(Step.Account, Step.Currency, Step.Entity, Step.Amount, Step.Details)
-        AddType.Income -> listOf(Step.Account, Step.Category, Step.Currency, Step.Amount, Step.Details)
+        AddType.Transfer -> listOf(Step.Type, Step.Account, Step.ToAccount, Step.Currency, Step.Amount, Step.Details)
+        AddType.Repayment -> listOf(Step.Type, Step.Account, Step.Currency, Step.Entity, Step.Amount, Step.Details)
+        AddType.Income -> listOf(Step.Type, Step.Account, Step.Category, Step.Currency, Step.Amount, Step.Details)
         AddType.Expense -> listOfNotNull(
-            Step.Account, Step.Category, Step.Currency,
+            Step.Type, Step.Account, Step.Category, Step.Currency,
             Step.Loan.takeIf { pendingFor(currency).isNotEmpty() },
             Step.Amount, Step.Details,
         )
@@ -157,6 +164,7 @@ fun AddScreen(onSaved: () -> Unit) {
     }
 
     fun isValid(s: Step): Boolean = when (s) {
+        Step.Type -> true
         Step.Account -> accounts.any { it.id == accountId }
         Step.ToAccount -> toAccountId.isNotEmpty() && toAccountId != accountId
         Step.Category -> categoryId.isEmpty() || categories.any { it.id == categoryId }
@@ -219,23 +227,22 @@ fun AddScreen(onSaved: () -> Unit) {
         if (step == Step.Amount || step == Step.Details) scroll.animateScrollTo(scroll.maxValue)
     }
 
+    val list = steps()
+    val current = if (step in list) step else list.first { it !in reached || !isValid(it) }
+    val index = list.indexOf(current)
+
+    Column(Modifier.fillMaxSize().imePadding()) {
     Column(
         Modifier
-            .fillMaxSize()
-            .imePadding()
+            .weight(1f)
+            .fillMaxWidth()
             .verticalScroll(scroll)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         PageTitle("Add")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            AddType.entries.forEach { t -> SegmentChip(t.label, type == t, onClick = { if (type != t) reset(t) }) }
-        }
-        if (type == AddType.Repayment) {
-            Text("Record money someone paid back. Does not count as income.", color = Palette.mist, fontSize = 13.sp)
-        }
 
-        if (accounts.isEmpty()) {
+        if (accounts.isEmpty() && current != Step.Type) {
             Panel {
                 SectionLabel("Create your first account")
                 Field(newAccountName, { newAccountName = it }, "e.g. Cash")
@@ -249,10 +256,6 @@ fun AddScreen(onSaved: () -> Unit) {
             }
             return@Column
         }
-
-        val list = steps()
-        val current = if (step in list) step else list.first { it !in reached || !isValid(it) }
-        val index = list.indexOf(current)
 
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             list.forEachIndexed { i, _ ->
@@ -271,6 +274,11 @@ fun AddScreen(onSaved: () -> Unit) {
                 Panel {
                     SectionLabel("Step ${i + 1} of ${list.size} · ${s.prompt}")
                     when (s) {
+                        Step.Type -> TileGrid(AddType.entries, columns = 2) { t ->
+                            OptionTile(t.label, meta = t.hint, accent = t.color, selected = Step.Type in reached && t == type) {
+                                if (t != type || Step.Type !in reached) reset(t, typeChosen = true) else complete(Step.Type)
+                            }
+                        }
                         Step.Account -> TileGrid(accounts, columns = 2) { a ->
                             OptionTile(a.name, meta = formatMoney(a.balance, a.currency), selected = a.id == accountId) {
                                 accountId = a.id
@@ -312,13 +320,9 @@ fun AddScreen(onSaved: () -> Unit) {
                                 }
                             }
                         }
-                        Step.Loan -> TileGrid(listOf<PartySummary?>(null) + pendingFor(currency), columns = 2) { p ->
-                            if (p == null) {
-                                OptionTile("No", meta = "Regular expense", selected = Step.Loan in reached && entityId.isEmpty()) {
-                                    entityId = ""
-                                    complete(Step.Loan)
-                                }
-                            } else {
+                        Step.Loan -> {
+                            Text("Pick who you're paying back, or continue below for a regular expense.", color = Palette.mist, fontSize = 13.sp)
+                            TileGrid(pendingFor(currency), columns = 2) { p ->
                                 OptionTile(p.party.name, meta = "${formatMoney(p.owed(currency), currency)} left", selected = p.party.id == entityId) {
                                     entityId = p.party.id
                                     complete(Step.Loan)
@@ -362,13 +366,50 @@ fun AddScreen(onSaved: () -> Unit) {
                     if (error != null && s != Step.Amount && s != Step.Details) ErrorBox(error!!)
                 }
             } else if (s in reached) {
-                StepSummary(s.title, summaryValue(s, accounts, categories, currency, summaries, entityId, accountId, toAccountId, categoryId, amountText)) {
+                StepSummary(
+                    s.title,
+                    if (s == Step.Type) type.label else summaryValue(s, accounts, categories, currency, summaries, entityId, accountId, toAccountId, categoryId, amountText),
+                    valueColor = if (s == Step.Type) type.color else Palette.paper,
+                ) {
                     error = null
                     step = s
                 }
             }
         }
+        if (type == AddType.Repayment && Step.Type in reached) {
+            Text("Repayments don't count as income.", color = Palette.mist, fontSize = 13.sp)
+        }
         Spacer(Modifier.height(24.dp))
+    }
+
+    // Steps with a default answer: continue with it from a button that stays above the tab bar.
+    if (accounts.isNotEmpty()) when (current) {
+        Step.Currency -> BottomAction(
+            text = "Continue with $currency",
+            enabled = currency in currencyOptions(),
+            onClick = { complete(Step.Currency) },
+        )
+        Step.Loan -> BottomAction(
+            text = "Continue without a loan repayment",
+            onClick = {
+                entityId = ""
+                complete(Step.Loan)
+            },
+        )
+        else -> {}
+    }
+    }
+}
+
+@Composable
+private fun BottomAction(text: String, onClick: () -> Unit, enabled: Boolean = true) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Palette.ink)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        PrimaryButton(text, onClick = onClick, enabled = enabled)
     }
 }
 
@@ -391,7 +432,7 @@ private fun summaryValue(
     Step.Loan -> summaries.firstOrNull { it.party.id == entityId }?.party?.name ?: "Not a loan payment"
     Step.Entity -> summaries.firstOrNull { it.party.id == entityId }?.party?.name ?: "—"
     Step.Amount -> parseCents(amountText)?.let { formatMoney(it, currency) } ?: "—"
-    Step.Details -> ""
+    Step.Details, Step.Type -> ""
 }
 
 @Composable
@@ -422,7 +463,7 @@ private fun AmountStep(
 }
 
 @Composable
-private fun StepSummary(title: String, value: String, onClick: () -> Unit) {
+private fun StepSummary(title: String, value: String, valueColor: Color = Palette.paper, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -433,7 +474,7 @@ private fun StepSummary(title: String, value: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SectionLabel(title, Modifier.weight(1f))
-        Text(value, color = Palette.paper, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1)
+        Text(value, color = valueColor, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1)
         Text("Change", color = Palette.blueBright, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
     }
 }

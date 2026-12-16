@@ -1,6 +1,24 @@
 package com.hayderameen.accountant
 
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.IntOffset
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
+import com.hayderameen.accountant.ui.theme.Motion
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -35,7 +53,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -80,6 +97,8 @@ class MainActivity : ComponentActivity() {
 }
 
 private object Routes {
+    /** The five tabs, in one swipeable pager. */
+    const val HOME = "home"
     const val DASHBOARD = "dashboard"
     const val LEDGER = "ledger"
     const val ADD = "add"
@@ -143,16 +162,35 @@ private fun MainScaffold(onSignInAgain: () -> Unit) {
     val syncState by container.sync.state.collectAsStateWithLifecycle()
     val pending by remember { container.db.dao().outboxCount() }.collectAsStateWithLifecycle(0)
     val meta by container.prefs.syncMeta.collectAsStateWithLifecycle(null)
+    val pager = rememberPagerState(pageCount = { tabs.size })
+    val focus = LocalFocusManager.current
 
     val session by container.prefs.session.collectAsStateWithLifecycle(null)
     RequestLocalNetworkIfNeeded(session?.apiUrl)
 
     // Coming back to the app: push anything pending and pull fresh data.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { container.sync.requestSync() }
+    // Swiping away from Add should not leave its keyboard open.
+    LaunchedEffect(pager.settledPage) { focus.clearFocus() }
+
+    /** Shows [route]'s tab: slides the pager, or drops detail screens first. */
+    fun showTab(route: String) {
+        val page = tabs.indexOfFirst { it.route == route }.coerceAtLeast(0)
+        val onHome = nav.currentBackStackEntry?.destination?.route == Routes.HOME
+        scope.launch {
+            if (onHome) {
+                pager.animateScrollToPage(page, animationSpec = tween(Motion.PAGE_MS, easing = Motion.enterEasing))
+            } else {
+                // The tab is underneath the detail screen: set it, then slide the detail away.
+                pager.scrollToPage(page)
+                nav.popBackStack(Routes.HOME, inclusive = false)
+            }
+        }
+    }
 
     Scaffold(
         containerColor = Palette.ink,
-        bottomBar = { BottomBar(nav) },
+        bottomBar = { BottomBar(nav, pager.currentPage, ::showTab) },
     ) { padding ->
         Column(Modifier.padding(padding)) {
             SyncBanner(
@@ -166,79 +204,112 @@ private fun MainScaffold(onSignInAgain: () -> Unit) {
                     else scope.launch { container.sync.syncNow() }
                 },
             )
-            NavHost(nav, startDestination = Routes.DASHBOARD, modifier = Modifier.fillMaxSize()) {
-                composable(Routes.DASHBOARD) {
-                    DashboardScreen(
-                        openLoan = { nav.navigate("loan/$it") },
-                        openLoans = { nav.switchTab(Routes.LOANS) },
-                    )
+            NavHost(
+                nav,
+                startDestination = Routes.HOME,
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = enter,
+                exitTransition = exit,
+                popEnterTransition = popEnter,
+                popExitTransition = popExit,
+                predictivePopEnterTransition = predictivePopEnter,
+                predictivePopExitTransition = predictivePopExit,
+            ) {
+                screen(Routes.HOME) {
+                    // Back from another tab returns to Home before leaving the app.
+                    BackHandler(enabled = pager.currentPage != 0) { showTab(Routes.DASHBOARD) }
+                    HorizontalPager(
+                        state = pager,
+                        modifier = Modifier.fillMaxSize(),
+                        beyondViewportPageCount = 1,
+                        key = { tabs[it].route },
+                    ) { page ->
+                        Box(Modifier.fillMaxSize()) {
+                            when (tabs[page].route) {
+                                Routes.DASHBOARD -> DashboardScreen(
+                                    openLoan = { nav.navigate("loan/$it") },
+                                    openLoans = { showTab(Routes.LOANS) },
+                                )
+                                Routes.LEDGER -> LedgerScreen(openSearch = { nav.navigate(Routes.SEARCH) })
+                                Routes.ADD -> AddScreen(onSaved = { showTab(Routes.DASHBOARD) })
+                                Routes.LOANS -> LoansScreen(openLoan = { nav.navigate("loan/$it") })
+                                Routes.MORE -> MoreScreen(
+                                    openAccounts = { nav.navigate(Routes.ACCOUNTS) },
+                                    openCategories = { nav.navigate(Routes.CATEGORIES) },
+                                    openSearch = { nav.navigate(Routes.SEARCH) },
+                                    openSettings = { nav.navigate(Routes.SETTINGS) },
+                                    openStats = { nav.navigate(Routes.STATS) },
+                                    openAutomations = { nav.navigate(Routes.AUTOMATIONS) },
+                                    openImport = { nav.navigate(Routes.IMPORT) },
+                                )
+                            }
+                        }
+                    }
                 }
-                composable(Routes.LEDGER) { LedgerScreen(openSearch = { nav.navigate(Routes.SEARCH) }) }
-                composable(Routes.ADD) { AddScreen(onSaved = { nav.switchTab(Routes.DASHBOARD) }) }
-                composable(Routes.LOANS) { LoansScreen(openLoan = { nav.navigate("loan/$it") }) }
-                composable(Routes.MORE) {
-                    MoreScreen(
-                        openAccounts = { nav.navigate(Routes.ACCOUNTS) },
-                        openCategories = { nav.navigate(Routes.CATEGORIES) },
-                        openSearch = { nav.navigate(Routes.SEARCH) },
-                        openSettings = { nav.navigate(Routes.SETTINGS) },
-                        openStats = { nav.navigate(Routes.STATS) },
-                        openAutomations = { nav.navigate(Routes.AUTOMATIONS) },
-                        openImport = { nav.navigate(Routes.IMPORT) },
-                    )
+                screen(Routes.STATS) { StatsScreen(onBack = { nav.popBackStack() }) }
+                screen(Routes.AUTOMATIONS) { AutomationsScreen(onBack = { nav.popBackStack() }) }
+                screen(Routes.IMPORT) {
+                    ImportScreen(onBack = { nav.popBackStack() }, onDone = { showTab(Routes.DASHBOARD) })
                 }
-                composable(Routes.STATS) { StatsScreen(onBack = { nav.popBackStack() }) }
-                composable(Routes.AUTOMATIONS) { AutomationsScreen(onBack = { nav.popBackStack() }) }
-                composable(Routes.IMPORT) {
-                    ImportScreen(onBack = { nav.popBackStack() }, onDone = { nav.switchTab(Routes.DASHBOARD) })
-                }
-                composable(Routes.LOAN) { entry ->
+                screen(Routes.LOAN) { entry ->
                     LoanDetailScreen(entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() })
                 }
-                composable(Routes.ACCOUNTS) {
+                screen(Routes.ACCOUNTS) {
                     AccountsScreen(onBack = { nav.popBackStack() }, openAccount = { nav.navigate("account/$it") })
                 }
-                composable(Routes.ACCOUNT) { entry ->
+                screen(Routes.ACCOUNT) { entry ->
                     AccountLedgerScreen(entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() })
                 }
-                composable(Routes.CATEGORIES) {
+                screen(Routes.CATEGORIES) {
                     CategoriesScreen(onBack = { nav.popBackStack() }, openCategory = { nav.navigate("category/$it") })
                 }
-                composable(Routes.CATEGORY) { entry ->
+                screen(Routes.CATEGORY) { entry ->
                     CategoryLedgerScreen(entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() })
                 }
-                composable(Routes.SETTINGS) { SettingsScreen(onBack = { nav.popBackStack() }) }
-                composable(Routes.SEARCH) { SearchScreen(onBack = { nav.popBackStack() }) }
+                screen(Routes.SETTINGS) { SettingsScreen(onBack = { nav.popBackStack() }) }
+                screen(Routes.SEARCH) { SearchScreen(onBack = { nav.popBackStack() }) }
             }
         }
     }
 }
 
-/** Tabs always open at their root; detail screens are dropped. */
-private fun NavHostController.switchTab(route: String) {
-    navigate(route) {
-        popUpTo(graph.findStartDestination().id)
-        launchSingleTop = true
+// ── Transitions (same motion as the my-pr app) ──────────────────────────
+// Forward: the new screen slides in from the right while the old one drifts a
+// quarter-width left. Back reverses it. During a predictive-back swipe the same
+// motion follows the finger, so it uses linear easing: the gesture is the curve.
+
+private typealias NavScope = AnimatedContentTransitionScope<NavBackStackEntry>
+
+private fun spec(easing: Easing = Motion.navEasing) = tween<IntOffset>(Motion.NAV_MS, easing = easing)
+
+private val enter: NavScope.() -> EnterTransition = { slideInHorizontally(spec()) { it } }
+private val exit: NavScope.() -> ExitTransition = { slideOutHorizontally(spec()) { -it / 4 } }
+private val popEnter: NavScope.() -> EnterTransition = { slideInHorizontally(spec()) { -it / 4 } }
+private val popExit: NavScope.() -> ExitTransition = { slideOutHorizontally(spec()) { it } }
+private val predictivePopEnter: NavScope.(Int) -> EnterTransition = { slideInHorizontally(spec(LinearEasing)) { -it / 4 } }
+private val predictivePopExit: NavScope.(Int) -> ExitTransition = { slideOutHorizontally(spec(LinearEasing)) { it } }
+
+/** A destination on an opaque page, so two screens never show through each other mid-slide. */
+private fun NavGraphBuilder.screen(route: String, content: @Composable (NavBackStackEntry) -> Unit) =
+    composable(route) { entry ->
+        Box(Modifier.fillMaxSize().background(Palette.ink)) { content(entry) }
     }
-}
 
 @Composable
-private fun BottomBar(nav: NavHostController) {
+private fun BottomBar(nav: NavHostController, page: Int, onTab: (String) -> Unit) {
     val entry by nav.currentBackStackEntryAsState()
-    val current = entry?.destination?.route
-    // Detail screens highlight the tab they belong to.
-    val selected = when (current) {
+    // On the home pager the page decides; detail screens highlight the tab they belong to.
+    val selected = when (entry?.destination?.route) {
+        null, Routes.HOME -> tabs[page].route
         Routes.LOAN -> Routes.LOANS
-        Routes.ACCOUNTS, Routes.ACCOUNT, Routes.CATEGORIES, Routes.CATEGORY, Routes.SETTINGS,
-        Routes.STATS, Routes.AUTOMATIONS, Routes.IMPORT -> Routes.MORE
         Routes.SEARCH -> Routes.LEDGER
-        else -> current
+        else -> Routes.MORE
     }
     NavigationBar(containerColor = Palette.raised) {
         tabs.forEach { tab ->
             NavigationBarItem(
                 selected = selected == tab.route,
-                onClick = { nav.switchTab(tab.route) },
+                onClick = { onTab(tab.route) },
                 icon = { Icon(tab.icon, contentDescription = null) },
                 label = { Text(tab.label) },
                 colors = NavigationBarItemDefaults.colors(

@@ -70,6 +70,7 @@ router.post("/", async (req, res) => {
     const entityName = data.newEntityName.trim();
     const duplicate = await Entity.exists({
       userId: req.userId,
+      deletedAt: null,
       name: { $regex: `^${escapeRegExp(entityName)}$`, $options: "i" },
     });
     if (duplicate) {
@@ -102,6 +103,7 @@ router.post("/", async (req, res) => {
     const entity = await Entity.findOne({
       _id: targetEntityId,
       userId: req.userId,
+      deletedAt: null,
     });
     if (!entity) {
       res.status(400).json({ error: "Entity not found" });

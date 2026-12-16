@@ -9,6 +9,7 @@ import { getEntityNetBalancesByCurrency } from "../services/loanService.js";
 import { getEntityObligationSummariesByCurrency } from "../services/paymentBackService.js";
 import { getEntityActivity } from "../services/entityActivityService.js";
 import { User } from "../models/User.js";
+import { Automation } from "../models/Automation.js";
 import { resolveCurrency, normalizeCurrency } from "../lib/currency.js";
 import { clientIdSchema } from "../lib/clientId.js";
 
@@ -73,7 +74,7 @@ function isDuplicateKeyError(error: unknown): error is { code: number } {
 
 router.get("/", async (req, res) => {
   const direction = req.query.direction as string | undefined;
-  const entities = await Entity.find({ userId: req.userId }).sort({ name: 1 });
+  const entities = await Entity.find({ userId: req.userId, deletedAt: null }).sort({ name: 1 });
 
   const withSummary = await Promise.all(
     entities.map(async (entity) => {
@@ -149,6 +150,7 @@ router.post("/", async (req, res) => {
   const name = parsed.data.name.trim();
   const duplicate = await Entity.exists({
     userId: req.userId,
+    deletedAt: null,
     name: { $regex: `^${escapeRegExp(name)}$`, $options: "i" },
   });
   if (duplicate) {
@@ -205,6 +207,46 @@ router.post("/", async (req, res) => {
   }
 
   res.status(201).json(entity);
+});
+
+/**
+ * DELETE /entities/:id – only when nothing is owed either way, in any currency,
+ * and no automation sends money to it. History is kept (see Entity.deletedAt).
+ */
+router.delete("/:id", async (req, res) => {
+  const entity = await Entity.findOne({ _id: req.params.id, userId: req.userId });
+  if (!entity) {
+    res.status(404).json({ error: "Entity not found" });
+    return;
+  }
+  if (entity.deletedAt) {
+    res.json({ ok: true });
+    return;
+  }
+
+  const open = await getEntityNetBalancesByCurrency(
+    req.userId,
+    entity._id.toString(),
+    entity.currency ?? "PKR",
+  );
+  if (open.length > 0) {
+    res.status(409).json({ error: `${entity.name} still has an open balance` });
+    return;
+  }
+  const automation = await Automation.findOne({ userId: req.userId, targetEntityId: entity._id });
+  if (automation) {
+    res.status(409).json({
+      error: `The automation "${automation.name}" sends money to ${entity.name}. Delete it first.`,
+    });
+    return;
+  }
+
+  // updateOne skips the validate hook, so nameKey stays unset and the name is free again.
+  await Entity.updateOne(
+    { _id: entity._id, userId: req.userId },
+    { $set: { deletedAt: new Date() }, $unset: { nameKey: 1 } },
+  );
+  res.json({ ok: true });
 });
 
 router.get("/:id/activity", async (req, res) => {

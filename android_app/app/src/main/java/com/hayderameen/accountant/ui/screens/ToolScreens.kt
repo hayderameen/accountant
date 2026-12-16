@@ -78,8 +78,9 @@ fun AutomationsScreen(onBack: () -> Unit) {
     val session by container.prefs.session.collectAsStateWithLifecycle(null)
     val defaultCurrency = session?.defaultCurrency ?: FALLBACK_CURRENCY
     val automations by remember { dao.automations() }.collectAsStateWithLifecycle(emptyList())
-    val parties by remember { dao.parties() }.collectAsStateWithLifecycle(emptyList())
-    val partyById = parties.associateBy { it.id }
+    val allParties by remember { dao.parties() }.collectAsStateWithLifecycle(emptyList())
+    val partyById = allParties.associateBy { it.id }
+    val parties = allParties.filter { it.deletedAt == null }
 
     var name by remember { mutableStateOf("") }
     var percentage by remember { mutableStateOf("") }

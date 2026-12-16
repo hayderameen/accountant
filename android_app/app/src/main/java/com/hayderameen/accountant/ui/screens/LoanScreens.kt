@@ -6,7 +6,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hayderameen.accountant.data.CURRENCIES
 import com.hayderameen.accountant.data.FALLBACK_CURRENCY
+import com.hayderameen.accountant.data.db.PartyRow
 import com.hayderameen.accountant.domain.ActivityItem
 import com.hayderameen.accountant.domain.partyActivity
 import com.hayderameen.accountant.domain.netBalances
@@ -33,6 +42,7 @@ import com.hayderameen.accountant.ui.components.ActivityRow
 import com.hayderameen.accountant.ui.components.BalanceLines
 import com.hayderameen.accountant.ui.components.EmptyText
 import com.hayderameen.accountant.ui.components.ErrorBox
+import com.hayderameen.accountant.ui.components.GhostButton
 import com.hayderameen.accountant.ui.components.Field
 import com.hayderameen.accountant.ui.components.LocalContainer
 import com.hayderameen.accountant.ui.components.PageTitle
@@ -66,6 +76,7 @@ fun LoansScreen(openLoan: (String) -> Unit) {
     var amount by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<PartyRow?>(null) }
 
     LaunchedEffect(pendingTab) { direction = if (pendingTab) "i_owe" else "they_owe_me" }
     LaunchedEffect(defaultCurrency) { currency = defaultCurrency }
@@ -131,13 +142,62 @@ fun LoansScreen(openLoan: (String) -> Unit) {
             Column(Modifier.padding(bottom = 8.dp)) {
                 RowCard(onClick = { openLoan(s.party.id) }) {
                     Text(s.party.name, color = Palette.paper, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    BalanceLines(
-                        if (pendingTab) s.iOweBalances else s.theyOweBalances,
-                        if (pendingTab) Palette.red else Palette.green,
-                    )
+                    if (s.canDelete) {
+                        Text("Settled", color = Palette.mist, fontSize = 12.sp)
+                        IconButton(onClick = { deleting = s.party }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Filled.Close, "Delete ${s.party.name}", tint = Palette.red)
+                        }
+                    } else {
+                        BalanceLines(
+                            if (pendingTab) s.iOweBalances else s.theyOweBalances,
+                            if (pendingTab) Palette.red else Palette.green,
+                        )
+                    }
                 }
             }
         }
+    }
+
+    DeletePartyDialog(deleting, onDismiss = { deleting = null })
+}
+
+/**
+ * Confirms deleting a settled person/entity, then shows why if it can't be
+ * deleted (e.g. an automation still sends money to them).
+ */
+@Composable
+private fun DeletePartyDialog(party: PartyRow?, onDismiss: () -> Unit, onDeleted: () -> Unit = {}) {
+    val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    var problem by remember { mutableStateOf<String?>(null) }
+    if (party != null && problem == null) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Delete ${party.name}?") },
+            text = { Text("Nothing is owed either way. Their past loans stay in your ledger and stats.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        try {
+                            container.repo.deleteParty(party.id)
+                            onDismiss()
+                            onDeleted()
+                        } catch (e: Exception) {
+                            problem = e.message ?: "Could not delete"
+                        }
+                    }
+                }) { Text("Delete", color = Palette.red) }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        )
+    }
+    problem?.let { message ->
+        AlertDialog(
+            onDismissRequest = { problem = null; onDismiss() },
+            title = { Text("Can't delete") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { problem = null; onDismiss() }) { Text("OK") } },
+        )
     }
 }
 
@@ -205,6 +265,9 @@ fun LoanDetailScreen(partyId: String, onBack: () -> Unit) {
     var memo by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val canDelete = party != null && party.deletedAt == null &&
+        detail.net.all { it.theyOweMe == 0L && it.iOwe == 0L }
 
     // Default to the first action that applies (e.g. "I paid back" when you owe them).
     if (action !in actions) action = actions.first()
@@ -328,5 +391,17 @@ fun LoanDetailScreen(partyId: String, onBack: () -> Unit) {
                 }
             }
         }
+        if (canDelete) {
+            item {
+                GhostButton(
+                    "Delete ${party.name}",
+                    onClick = { confirmDelete = true },
+                    color = Palette.red,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                )
+            }
+        }
     }
+
+    DeletePartyDialog(party.takeIf { confirmDelete }, onDismiss = { confirmDelete = false }, onDeleted = onBack)
 }

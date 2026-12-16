@@ -1,5 +1,6 @@
 package com.hayderameen.accountant.ui.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -25,6 +26,17 @@ object Palette {
     val orange = Color(0xFFFF9F0A)
     val rowFill = Color(0x0EFFFFFF)
     val rowBorder = Color(0x14FFFFFF)
+}
+
+/** Motion timings, matched to the my-pr app. */
+object Motion {
+    /** Screen-to-screen slide: long enough to read the motion, short enough to feel instant. */
+    const val NAV_MS = 380
+    /** Tab change when tapping the bottom bar (a swipe follows the finger instead). */
+    const val PAGE_MS = 280
+    val enterEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    /** Eases in gently, then settles; the slow first frames hide the new screen being built. */
+    val navEasing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 }
 
 private val colors = darkColorScheme(

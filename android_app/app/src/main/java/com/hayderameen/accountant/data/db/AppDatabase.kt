@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -17,18 +19,25 @@ import androidx.room.RoomDatabase
         AutomationRow::class,
         OutboxOp::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): LedgerDao
 
     companion object {
+        /** 0.3: parties can be deleted (kept with a deletedAt time). */
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE parties ADD COLUMN deletedAt INTEGER")
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "accountant.db")
-                // Everything is mirrored from the server, so a schema change can
-                // safely rebuild the cache and pull again (pending changes aside).
-                .fallbackToDestructiveMigration(dropAllTables = true)
+                // Real migrations: wiping the tables would also lose unsynced changes.
+                .addMigrations(MIGRATION_1_2)
+                .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
     }
 }

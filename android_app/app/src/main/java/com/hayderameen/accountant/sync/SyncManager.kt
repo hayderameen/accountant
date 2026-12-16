@@ -183,6 +183,7 @@ class SyncManager(
                 name = o.optString("name"),
                 direction = o.optString("direction", "i_owe"),
                 currency = o.str("currency") ?: FALLBACK_CURRENCY,
+                deletedAt = o.str("deletedAt")?.let { o.date("deletedAt") },
             )
         }
         dao.upsertParties(parties)

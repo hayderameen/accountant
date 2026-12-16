@@ -120,6 +120,9 @@ interface LedgerDao {
     @Query("SELECT * FROM automations WHERE id = :id")
     suspend fun automation(id: String): AutomationRow?
 
+    @Query("SELECT * FROM automations WHERE targetEntityId = :entityId")
+    suspend fun automationsForParty(entityId: String): List<AutomationRow>
+
     @Query("SELECT * FROM automations WHERE active = 1")
     suspend fun activeAutomations(): List<AutomationRow>
 

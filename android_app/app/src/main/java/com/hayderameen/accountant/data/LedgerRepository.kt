@@ -271,7 +271,7 @@ class LedgerRepository(
         val clean = name.trim()
         if (clean.isEmpty()) fail("Enter a name")
         if (initialAmount <= 0) fail("Enter a valid amount")
-        if (dao.partiesOnce().any { it.name.trim().equals(clean, ignoreCase = true) }) {
+        if (dao.partiesOnce().any { it.deletedAt == null && it.name.trim().equals(clean, ignoreCase = true) }) {
             fail("An entity with this name already exists")
         }
         val id = ObjectIds.next()
@@ -301,6 +301,22 @@ class LedgerRepository(
     }
 
     /** loan_given / repayment_received (and the rarer loan_received / repayment_made). */
+    /** Only when nothing is owed either way and no automation sends money to it (as on the server). */
+    suspend fun deleteParty(id: String) = write {
+        val party = dao.party(id) ?: fail("Entity not found")
+        if (party.deletedAt != null) return@write
+        val loans = dao.loansForParty(id)
+        val obligations = dao.obligationsForParty(id)
+        if (theyOweMeByCurrency(loans).values.any { it != 0L } || iOweByCurrency(obligations).values.any { it != 0L }) {
+            fail("${party.name} still has an open balance")
+        }
+        dao.automationsForParty(id).firstOrNull()?.let {
+            fail("The automation \"${it.name}\" sends money to ${party.name}. Delete it first.")
+        }
+        dao.upsertParties(listOf(party.copy(deletedAt = System.currentTimeMillis())))
+        enqueue("DELETE", "/entities/$id", null, "Delete ${party.name}")
+    }
+
     suspend fun createLoanEntry(
         entityId: String,
         type: String,
@@ -448,7 +464,7 @@ class LedgerRepository(
         val target: String
         if (newPartyName != null) {
             val partyName = newPartyName.trim().ifEmpty { cleanName }
-            if (dao.partiesOnce().any { it.name.trim().equals(partyName, ignoreCase = true) }) {
+            if (dao.partiesOnce().any { it.deletedAt == null && it.name.trim().equals(partyName, ignoreCase = true) }) {
                 fail("An entity with this name already exists")
             }
             target = ObjectIds.next()

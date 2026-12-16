@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.hayderameen.accountant.AppContainer
 import com.hayderameen.accountant.ui.theme.Palette
 
@@ -127,21 +128,33 @@ fun OptionTile(
     modifier: Modifier = Modifier,
     meta: String? = null,
     selected: Boolean = false,
+    /** Tints the tile and its title (e.g. green for income). */
+    accent: Color? = null,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(13.dp)
+    val background = when {
+        accent != null -> accent.copy(alpha = if (selected) 0.22f else 0.08f)
+        selected -> Color(0x290A84FF)
+        else -> Palette.rowFill
+    }
+    val border = when {
+        accent != null -> accent.copy(alpha = if (selected) 0.75f else 0.28f)
+        selected -> Color(0x730A84FF)
+        else -> Color(0x17FFFFFF)
+    }
     Column(
         modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
             .clip(shape)
-            .background(if (selected) Color(0x290A84FF) else Palette.rowFill)
-            .border(1.dp, if (selected) Color(0x730A84FF) else Color(0x17FFFFFF), shape)
+            .background(background)
+            .border(if (selected && accent != null) 1.5.dp else 1.dp, border, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(title, color = Palette.paper, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = accent ?: Palette.paper, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (meta != null) {
             Text(meta, color = Palette.mist, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -222,6 +235,9 @@ fun Field(
         shape = RoundedCornerShape(10.dp),
         textStyle = textStyle ?: LocalTextStyle.current,
         keyboardOptions = KeyboardOptions(
+            // Names and memos start with a capital; emails, passwords, URLs and numbers don't.
+            capitalization = if (keyboardType == KeyboardType.Text) KeyboardCapitalization.Sentences
+            else KeyboardCapitalization.None,
             keyboardType = keyboardType,
             imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default,
         ),
