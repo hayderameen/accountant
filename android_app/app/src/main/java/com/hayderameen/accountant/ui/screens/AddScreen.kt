@@ -94,6 +94,8 @@ fun AddScreen(
     /** From the home screen widget: start with this type chosen ("Expense", ...). */
     requestedType: String? = null,
     onRequestHandled: () -> Unit = {},
+    /** Locked widget launch: don't show account balances before the user unlocks. */
+    hideBalances: Boolean = false,
 ) {
     val container = LocalContainer.current
     val dao = container.db.dao()
@@ -324,7 +326,7 @@ fun AddScreen(
                                 }
                             }
                             Step.Account -> TileGrid(accounts, columns = 2) { a ->
-                                OptionTile(a.name, meta = formatMoney(a.balance, a.currency), selected = a.id == accountId) {
+                                OptionTile(a.name, meta = if (hideBalances) null else formatMoney(a.balance, a.currency), selected = a.id == accountId) {
                                     accountId = a.id
                                     if (toAccountId == a.id) toAccountId = ""
                                     complete(Step.Account)
@@ -334,7 +336,7 @@ fun AddScreen(
                                 val options = accounts.filter { it.id != accountId }
                                 if (options.isEmpty()) Text("Add another account to make a transfer.", color = Palette.mist)
                                 TileGrid(options, columns = 2) { a ->
-                                    OptionTile(a.name, meta = formatMoney(a.balance, a.currency), selected = a.id == toAccountId) {
+                                    OptionTile(a.name, meta = if (hideBalances) null else formatMoney(a.balance, a.currency), selected = a.id == toAccountId) {
                                         toAccountId = a.id
                                         complete(Step.ToAccount)
                                     }

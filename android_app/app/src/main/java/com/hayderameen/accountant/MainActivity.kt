@@ -2,6 +2,11 @@ package com.hayderameen.accountant
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.compose.LocalActivity
+import androidx.fragment.app.FragmentActivity
+import com.hayderameen.accountant.data.auth.Biometrics
+import com.hayderameen.accountant.ui.screens.LockScreen
 import com.hayderameen.accountant.widget.QuickAddWidgetBase
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -21,7 +26,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import com.hayderameen.accountant.ui.theme.Motion
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -84,7 +88,8 @@ import com.hayderameen.accountant.ui.theme.AccountantTheme
 import com.hayderameen.accountant.ui.theme.Palette
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+/** A FragmentActivity because the system biometric prompt is hosted in a fragment. */
+class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleWidgetIntent(intent)
@@ -93,7 +98,16 @@ class MainActivity : ComponentActivity() {
     /** Quick add widget: remember which type to start the Add wizard with. */
     private fun handleWidgetIntent(intent: Intent?) {
         val type = intent?.getStringExtra(QuickAddWidgetBase.EXTRA_ADD_TYPE) ?: return
-        (application as AccountantApp).container.addRequest.value = type
+        val container = (application as AccountantApp).container
+        container.lock.openedFromWidget()
+        container.addRequest.value = type
+    }
+
+    override fun onDestroy() {
+        // Closing the app (Back out, or swiped away from recents) locks it again.
+        // Rotation also destroys the activity, but isn't finishing.
+        if (isFinishing) (application as AccountantApp).container.lock.relock()
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -151,34 +165,63 @@ private fun Root() {
     val pending by remember { container.db.dao().outboxCount() }.collectAsStateWithLifecycle(0)
     // An expired session asks to sign in again, but the user may keep working offline.
     var workOffline by rememberSaveable { mutableStateOf(false) }
+    val unlocked by container.lock.unlocked.collectAsStateWithLifecycle()
+    val widgetPass by container.lock.widgetPass.collectAsStateWithLifecycle()
     when (val current = session) {
         Unit -> Box(Modifier.fillMaxSize())
         null -> AuthScreen()
         is Session -> {
             if (!current.expired) workOffline = false
-            if (current.expired && !workOffline) {
-                AuthScreen(
+            val locked = current.appLock && !unlocked
+            // Opened from a widget button: Add only, until the user unlocks.
+            val addOnly = locked && widgetPass && current.widgetSkipsLock
+            when {
+                locked && !addOnly -> LockScreen(onUnlocked = container.lock::unlock)
+                current.expired && !workOffline && !addOnly -> AuthScreen(
                     expired = current,
                     pendingChanges = pending,
                     onContinueOffline = { workOffline = true },
                     onSignOut = { scope.launch { container.signOut() } },
                 )
-            } else {
-                MainScaffold(onSignInAgain = { workOffline = false })
+                else -> MainScaffold(onSignInAgain = { workOffline = false }, addOnly = addOnly)
             }
         }
     }
 }
 
+/**
+ * [addOnly]: the app is locked but was opened from a widget button. Only the
+ * Add screen shows; going anywhere else asks to unlock first, then continues.
+ */
 @Composable
-private fun MainScaffold(onSignInAgain: () -> Unit) {
+private fun MainScaffold(onSignInAgain: () -> Unit, addOnly: Boolean = false) {
     val container = LocalContainer.current
+    val activity = LocalActivity.current as FragmentActivity
     val nav = rememberNavController()
     val scope = rememberCoroutineScope()
     val syncState by container.sync.state.collectAsStateWithLifecycle()
     val pending by remember { container.db.dao().outboxCount() }.collectAsStateWithLifecycle(0)
     val meta by container.prefs.syncMeta.collectAsStateWithLifecycle(null)
-    val pager = rememberPagerState(pageCount = { tabs.size })
+    val addPage = tabs.indexOfFirst { it.route == Routes.ADD }
+    // Locked widget launch starts on Add, so no other screen shows even for a frame.
+    val pager = rememberPagerState(initialPage = if (addOnly) addPage else 0, pageCount = { tabs.size })
+
+    /** Runs [then] now, or after a successful unlock when only Add is allowed. */
+    fun unlockThen(then: () -> Unit) {
+        if (!addOnly || !Biometrics.available(activity)) {
+            if (addOnly) container.lock.unlock()
+            then()
+            return
+        }
+        Biometrics.prompt(activity, "Unlock Accountant", "Unlock to see the rest of the app") { ok, message ->
+            if (ok) {
+                container.lock.unlock()
+                then()
+            } else if (message != null) {
+                Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     val focus = LocalFocusManager.current
 
     val session by container.prefs.session.collectAsStateWithLifecycle(null)
@@ -219,7 +262,11 @@ private fun MainScaffold(onSignInAgain: () -> Unit) {
 
     Scaffold(
         containerColor = Palette.ink,
-        bottomBar = { BottomBar(nav, pager.currentPage, ::showTab) },
+        bottomBar = {
+            BottomBar(nav, pager.currentPage) { route ->
+                if (route == Routes.ADD) showTab(route) else unlockThen { showTab(route) }
+            }
+        },
     ) { padding ->
         // consumeWindowInsets: screens using imePadding then subtract the tab bar
         // the keyboard covers, instead of adding the two together.
@@ -248,9 +295,14 @@ private fun MainScaffold(onSignInAgain: () -> Unit) {
             ) {
                 screen(Routes.HOME) {
                     // Back from another tab returns to Home before leaving the app.
-                    BackHandler(enabled = pager.currentPage != 0) { showTab(Routes.DASHBOARD) }
+                    BackHandler(enabled = pager.currentPage != 0) {
+                        // Locked on Add from a widget: Back closes the app instead of unlocking.
+                        if (addOnly) activity.finish() else showTab(Routes.DASHBOARD)
+                    }
                     HorizontalPager(
                         state = pager,
+                        // Swiping to another tab would show it without unlocking.
+                        userScrollEnabled = !addOnly,
                         modifier = Modifier.fillMaxSize(),
                         beyondViewportPageCount = 1,
                         key = { tabs[it].route },
@@ -263,7 +315,12 @@ private fun MainScaffold(onSignInAgain: () -> Unit) {
                                 )
                                 Routes.LEDGER -> LedgerScreen(openSearch = { nav.navigate(Routes.SEARCH) })
                                 Routes.ADD -> AddScreen(
-                                    onSaved = { showTab(Routes.DASHBOARD) },
+                                    onSaved = {
+                                        // From a locked widget launch, stay here: going to Home would ask to unlock.
+                                        if (addOnly) Toast.makeText(activity, "Saved", Toast.LENGTH_SHORT).show()
+                                        else showTab(Routes.DASHBOARD)
+                                    },
+                                    hideBalances = addOnly,
                                     requestedType = addType,
                                     onRequestHandled = { addType = null },
                                 )

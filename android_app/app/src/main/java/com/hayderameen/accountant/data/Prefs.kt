@@ -25,6 +25,10 @@ data class Session(
     val runAutomationsOnImport: Boolean,
     /** The refresh token ran out or was revoked: sync is paused until the user signs in again. */
     val expired: Boolean,
+    /** Ask for fingerprint / face / screen lock once per app session. */
+    val appLock: Boolean = false,
+    /** With [appLock]: widget buttons open Add without unlocking (other screens still ask). */
+    val widgetSkipsLock: Boolean = true,
 )
 
 /** Expiry times are device clock millis, computed from the server's "expires in" seconds. */
@@ -51,6 +55,8 @@ class Prefs(private val context: Context) {
         val refreshExpiresAt = longPreferencesKey("refresh_expires_at")
         val sessionExpired = booleanPreferencesKey("session_expired")
         val runAutomationsOnImport = booleanPreferencesKey("run_automations_on_import")
+        val appLock = booleanPreferencesKey("app_lock")
+        val widgetSkipsLock = booleanPreferencesKey("widget_skips_lock")
         /** Plain bearer token written by version 0.1; removed on the next sign-in. */
         val legacyToken = stringPreferencesKey("token")
         val userId = stringPreferencesKey("user_id")
@@ -119,6 +125,14 @@ class Prefs(private val context: Context) {
         store.edit { it.writeUser(user) }
     }
 
+    suspend fun setAppLock(value: Boolean) {
+        store.edit { it[Keys.appLock] = value }
+    }
+
+    suspend fun setWidgetSkipsLock(value: Boolean) {
+        store.edit { it[Keys.widgetSkipsLock] = value }
+    }
+
     suspend fun setRunAutomationsOnImport(value: Boolean) {
         store.edit { it[Keys.runAutomationsOnImport] = value }
     }
@@ -167,6 +181,8 @@ class Prefs(private val context: Context) {
             runAutomationsOnImport = this[Keys.runAutomationsOnImport] ?: false,
             // Version 0.1 stored a single long-lived token and no refresh token.
             expired = this[Keys.sessionExpired] == true || this[Keys.refreshToken] == null,
+            appLock = this[Keys.appLock] == true,
+            widgetSkipsLock = this[Keys.widgetSkipsLock] ?: true,
         )
     }
 }

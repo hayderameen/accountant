@@ -7,6 +7,7 @@ import com.hayderameen.accountant.data.LedgerRepository
 import com.hayderameen.accountant.data.Prefs
 import com.hayderameen.accountant.data.api.ApiClient
 import com.hayderameen.accountant.data.api.AuthResult
+import com.hayderameen.accountant.data.auth.AppLock
 import com.hayderameen.accountant.data.auth.AuthManager
 import com.hayderameen.accountant.data.db.AppDatabase
 import com.hayderameen.accountant.sync.SyncManager
@@ -41,6 +42,9 @@ class AppContainer(private val context: Context) {
     val sync = SyncManager(context, db, prefs, api, auth)
     val repo = LedgerRepository(db) { sync.requestSync() }
     val imports = ImportService(api, auth) { sync.requestSync() }
+
+    /** Biometric app lock for this session. */
+    val lock = AppLock()
 
     /** Add type asked for from the home screen widget, until the Add screen takes it. */
     val addRequest = MutableStateFlow<String?>(null)
@@ -78,6 +82,7 @@ class AppContainer(private val context: Context) {
     }
 
     suspend fun signOut() {
+        lock.relock()
         sync.cancelAll()
         auth.revoke(scope)
         clearLocalData()

@@ -27,7 +27,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.LocalActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hayderameen.accountant.data.auth.Biometrics
 import com.hayderameen.accountant.data.CURRENCIES
 import com.hayderameen.accountant.data.FALLBACK_CURRENCY
 import com.hayderameen.accountant.data.db.AccountRow
@@ -79,6 +82,71 @@ fun MoreScreen(
                 }
             }
         }
+        item(key = "app-lock") { AppLockPanel() }
+    }
+}
+
+/** Biometric lock switches: on for the whole app, and whether widget buttons skip it. */
+@Composable
+private fun AppLockPanel() {
+    val container = LocalContainer.current
+    val activity = LocalActivity.current as FragmentActivity
+    val scope = rememberCoroutineScope()
+    val session by container.prefs.session.collectAsStateWithLifecycle(null)
+    var message by remember { mutableStateOf<String?>(null) }
+    val lockOn = session?.appLock == true
+
+    Column(Modifier.padding(top = 12.dp)) {
+        Panel {
+            SectionLabel("App lock")
+            SwitchRow(
+                title = "Require fingerprint, face or screen lock",
+                subtitle = "Asked once each time you open the app",
+                checked = lockOn,
+                onChange = { on ->
+                    message = null
+                    if (!on) {
+                        scope.launch { container.prefs.setAppLock(false) }
+                    } else if (!Biometrics.available(activity)) {
+                        message = "Set up a fingerprint, face or screen lock in your phone's settings first."
+                    } else {
+                        // Check it works before turning it on, so nobody gets locked out.
+                        Biometrics.prompt(activity, "Turn on app lock") { ok, error ->
+                            if (ok) {
+                                container.lock.unlock()
+                                scope.launch { container.prefs.setAppLock(true) }
+                            } else {
+                                message = error
+                            }
+                        }
+                    }
+                },
+            )
+            if (lockOn) {
+                SwitchRow(
+                    title = "Widget buttons skip the lock",
+                    subtitle = "Opens Add straight away; other screens still ask to unlock",
+                    checked = session?.widgetSkipsLock != false,
+                    onChange = { on -> scope.launch { container.prefs.setWidgetSkipsLock(on) } },
+                )
+            }
+            message?.let { Text(it, color = Palette.orange, fontSize = 13.sp) }
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = Palette.paper, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = Palette.mist, fontSize = 12.5.sp)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = Palette.green),
+        )
     }
 }
 
