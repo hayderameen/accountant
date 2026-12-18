@@ -131,6 +131,27 @@ export const api = {
 
   logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }),
 
+  /** Emails a 6-digit code (same answer whether or not the email has an account). */
+  forgotPassword: (email: string) =>
+    request<{ ok: boolean }>("/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+
+  /** Sets a new password with the emailed code and signs in. */
+  resetPassword: (data: { email: string; code: string; password: string }) =>
+    request<User>("/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  /** Signs out every other device. */
+  changePassword: (data: { currentPassword: string; newPassword: string }) =>
+    request<User>("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
   me: () => request<User>("/auth/me"),
 
   updateSettings: (data: {

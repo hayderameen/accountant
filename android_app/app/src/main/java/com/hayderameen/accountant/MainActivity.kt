@@ -70,6 +70,7 @@ import com.hayderameen.accountant.ui.components.SyncBanner
 import com.hayderameen.accountant.data.Session
 import com.hayderameen.accountant.ui.screens.AccountLedgerScreen
 import com.hayderameen.accountant.ui.screens.AutomationsScreen
+import com.hayderameen.accountant.ui.screens.ChangePasswordScreen
 import com.hayderameen.accountant.ui.screens.ImportScreen
 import com.hayderameen.accountant.ui.screens.StatsScreen
 import com.hayderameen.accountant.ui.screens.AccountsScreen
@@ -144,6 +145,7 @@ private object Routes {
     const val STATS = "stats"
     const val AUTOMATIONS = "automations"
     const val IMPORT = "import"
+    const val CHANGE_PASSWORD = "change-password"
 }
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -333,11 +335,13 @@ private fun MainScaffold(onSignInAgain: () -> Unit, addOnly: Boolean = false) {
                                     openStats = { nav.navigate(Routes.STATS) },
                                     openAutomations = { nav.navigate(Routes.AUTOMATIONS) },
                                     openImport = { nav.navigate(Routes.IMPORT) },
+                                    openChangePassword = { nav.navigate(Routes.CHANGE_PASSWORD) },
                                 )
                             }
                         }
                     }
                 }
+                screen(Routes.CHANGE_PASSWORD) { ChangePasswordScreen(onBack = { nav.popBackStack() }) }
                 screen(Routes.STATS) { StatsScreen(onBack = { nav.popBackStack() }) }
                 screen(Routes.AUTOMATIONS) { AutomationsScreen(onBack = { nav.popBackStack() }) }
                 screen(Routes.IMPORT) {

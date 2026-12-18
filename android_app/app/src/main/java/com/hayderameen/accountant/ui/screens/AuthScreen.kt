@@ -24,7 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.BackHandler
 import com.hayderameen.accountant.data.Session
+import com.hayderameen.accountant.data.api.AuthResult
 import com.hayderameen.accountant.ui.components.ErrorBox
 import com.hayderameen.accountant.ui.components.GhostButton
 import com.hayderameen.accountant.ui.components.Field
@@ -64,9 +66,32 @@ fun AuthScreen(
     var busy by remember { mutableStateOf(false) }
 
     var confirmSignOut by remember { mutableStateOf(false) }
+    var forgot by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { apiUrl = container.prefs.apiUrl.first() }
     val localNetworkGate = rememberLocalNetworkGate()
+
+    if (forgot) {
+        ForgotPasswordFlow(
+            initialEmail = email,
+            emailFixed = reauth,
+            apiUrl = apiUrl.trim().trimEnd('/'),
+            gate = localNetworkGate,
+            onBack = { forgot = false },
+            onSignedIn = { result ->
+                val url = apiUrl.trim().trimEnd('/')
+                if (expired != null && result.user.id != expired.userId) {
+                    runCatching { container.api.logout(url, result.tokens.refreshToken) }
+                    "That's a different account."
+                } else {
+                    container.prefs.setApiUrl(url)
+                    container.signIn(result)
+                    null
+                }
+            },
+        )
+        return
+    }
 
     Column(
         Modifier
@@ -156,6 +181,11 @@ fun AuthScreen(
         if (password.isNotEmpty() && password.length < 8) {
             Text("Password must be at least 8 characters", color = Palette.mist, fontSize = 12.sp)
         }
+        if (!signup) {
+            TextButton(onClick = { error = null; forgot = true }) {
+                Text("Forgot password?", color = Palette.blueBright, fontSize = 13.sp)
+            }
+        }
         if (reauth) {
             GhostButton("Continue offline", onClick = onContinueOffline, modifier = Modifier.fillMaxWidth())
             TextButton(onClick = { confirmSignOut = true }) {
@@ -179,5 +209,108 @@ fun AuthScreen(
             },
             dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/**
+ * Forgot password: email → 6-digit code from the email + new password. The
+ * server signs in on success. [onSignedIn] returns an error to show, or null.
+ */
+@Composable
+private fun ForgotPasswordFlow(
+    initialEmail: String,
+    emailFixed: Boolean,
+    apiUrl: String,
+    gate: (url: String, then: () -> Unit) -> Unit,
+    onBack: () -> Unit,
+    onSignedIn: suspend (AuthResult) -> String?,
+) {
+    val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf(initialEmail) }
+    var codeSent by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    BackHandler(onBack = onBack)
+
+    fun describe(e: Exception) = if (e is java.io.IOException) {
+        "Couldn't reach the server. Resetting a password needs a connection."
+    } else e.message ?: "Something went wrong"
+
+    fun sendCode() {
+        busy = true
+        error = null
+        gate(apiUrl) {
+            scope.launch {
+                try {
+                    container.api.forgotPassword(apiUrl, email.trim())
+                    codeSent = true
+                } catch (e: Exception) {
+                    error = describe(e)
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        PageTitle("Reset password", eyebrow = "Accountant", modifier = Modifier.padding(top = 32.dp))
+        Text(
+            if (codeSent) "If ${email.trim()} has an account, a 6-digit code is on its way. It expires in 10 minutes."
+            else "We'll email you a 6-digit code.",
+            color = Palette.paperMuted,
+            fontSize = 14.sp,
+        )
+        if (!codeSent) {
+            if (emailFixed) Text(email, color = Palette.paper, fontSize = 16.sp)
+            else Field(email, { email = it.trim() }, "Email", keyboardType = KeyboardType.Email)
+            error?.let { ErrorBox(it) }
+            PrimaryButton("Send code", loading = busy, enabled = email.contains('@'), onClick = { sendCode() })
+        } else {
+            Field(code, { code = it.filter(Char::isDigit).take(6) }, "6-digit code", keyboardType = KeyboardType.NumberPassword)
+            Field(password, { password = it }, "New password (8+ characters)", keyboardType = KeyboardType.Password, isPassword = true)
+            Field(confirm, { confirm = it }, "Confirm new password", keyboardType = KeyboardType.Password, isPassword = true)
+            error?.let { ErrorBox(it) }
+            PrimaryButton(
+                "Set new password",
+                loading = busy,
+                enabled = code.length == 6 && password.length >= 8 && confirm.isNotEmpty(),
+                onClick = {
+                    if (password != confirm) {
+                        error = "The passwords don't match"
+                        return@PrimaryButton
+                    }
+                    busy = true
+                    error = null
+                    scope.launch {
+                        try {
+                            val result = container.api.resetPassword(apiUrl, email.trim(), code, password)
+                            error = onSignedIn(result)
+                        } catch (e: Exception) {
+                            error = describe(e)
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            )
+            TextButton(onClick = { code = ""; sendCode() }, enabled = !busy) {
+                Text("Send a new code", color = Palette.blueBright, fontSize = 13.sp)
+            }
+        }
+        TextButton(onClick = onBack) { Text("Back to sign in", color = Palette.mist, fontSize = 13.sp) }
     }
 }

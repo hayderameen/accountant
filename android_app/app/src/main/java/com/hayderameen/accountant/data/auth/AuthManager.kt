@@ -75,6 +75,21 @@ class AuthManager(
     }
 
     /**
+     * Changes the password. The server ends every session and returns a new one
+     * for this phone; holding the lock while that happens keeps a background
+     * sync from refreshing with the old (now revoked) token and signing us out.
+     */
+    suspend fun changePassword(current: String, new: String) {
+        val apiUrl = prefs.currentSession()?.apiUrl ?: throw SessionExpiredException()
+        val token = accessToken()
+        mutex.withLock {
+            val result = api.changePassword(apiUrl, token, current, new)
+            prefs.saveTokens(result.tokens)
+            prefs.updateUser(result.user)
+        }
+    }
+
+    /**
      * Best effort: tell the server this device's session is over. Runs in
      * [scope] so signing out never waits on a slow or missing network.
      */

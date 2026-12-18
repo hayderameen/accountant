@@ -101,6 +101,16 @@ export function LoginPage() {
         <button type="submit" className="btn-primary" disabled={loading}>
           {loading ? <LoadingLabel>Signing in…</LoadingLabel> : "Sign in"}
         </button>
+        <p className="text-center text-sm">
+          <Link
+            to="/forgot-password"
+            state={{ email }}
+            style={{ color: "var(--color-mist)" }}
+            className="hover:underline"
+          >
+            Forgot password?
+          </Link>
+        </p>
       </form>
 
       <p

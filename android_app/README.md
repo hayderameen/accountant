@@ -15,6 +15,7 @@ Each APK handed out gets the next number. Never reuse a number: Android only ins
 | 0.5 | 5 | `releases/account_0.5.apk` | 2026-12-16 | "Quick add" home screen widget: Expense, Income, Transfer and Repay buttons that open Add with that type chosen. Same server as 0.3. |
 | 0.6 | 6 | `releases/account_0.6.apk` | 2026-12-16 | Second widget, "Expense & income" (2x1), with just those two buttons. Same server as 0.3. |
 | 0.7 | 7 | `releases/account_0.7.apk` | 2026-12-16 | App lock: fingerprint, face or screen lock, turned on under More → App lock. Option for widget buttons to open Add without unlocking. Same server as 0.3. |
+| 0.8 | 8 | `releases/account_0.8.apk` | 2026-12-17 | "Forgot password?" on sign-in, with a 6-digit code by email. Change password under More. **Needs the server from the same commit, with email set up (Gmail app password is enough).** |
 
 To make the next one (for example 0.2):
 
@@ -75,6 +76,8 @@ To make the session a fixed 7 days from sign-in, even while in use, change `expi
 - `Authorization: Bearer <token>` is accepted alongside the web app's cookie. With `X-Auth-Mode: token`, login and signup return `accessToken` and `refreshToken` (with `…ExpiresIn` seconds) instead of setting the cookie.
 - `POST /api/auth/refresh` with `{refreshToken}` rotates the pair. `POST /api/auth/logout` with `{refreshToken}` revokes it. Sessions are in the `refreshsessions` collection (`server/src/lib/refreshSessions.ts`).
 - Create endpoints accept an optional client `_id`. Creating an entity also accepts `initialRecordId`. Creating an automation also accepts `newEntityId`.
+- `POST /api/auth/forgot-password`, `/reset-password`, `/change-password`. Codes are stored hashed, one per user. A code allows 5 tries, and at most one email goes out per minute.
+- Email: easiest is a Gmail account. Set `GMAIL_USER` and `GMAIL_APP_PASSWORD` (an app password from https://myaccount.google.com/apppasswords) on the server. Any other SMTP provider works too, using `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS` (see `server/.env.example`). With neither, a development server prints the code to its console, and production answers that reset by email isn't available.
 - `GET /api/sync` (`server/src/routes/sync.ts`).
 
 ## What's included
@@ -89,6 +92,10 @@ Everything the web app has:
 - **Automations:** create, edit, turn on or off, and delete. Works offline like other changes.
 - **Money Manager import:** pick a `.sqlite` or `.mmbak` backup. This needs a connection, because the server reads the file; the imported data then arrives through sync.
 - **Deleting people/entities:** possible from Loans once nothing is owed either way, in any currency, and no automation sends money to them. They disappear from lists and pickers, but their past loans stay in the ledger and stats, and the name can be used again. The server keeps the entity with a `deletedAt` time.
+- **Passwords:**
+  - **Forgot password** (on sign-in): the server emails a 6-digit code that expires in 10 minutes. Enter it with a new password and you're signed in.
+  - **Change password** (More): needs your current password; this phone stays signed in.
+  - Both end every other app session, so other phones must sign in again. Both need a connection.
 - **App lock (More → App lock):** asks for your fingerprint, face or phone screen lock once per session. Pressing Home keeps the app unlocked; closing it (Back out, or swiping it away from recent apps) locks it again. Turning it on checks your fingerprint or screen lock first, so it can't lock you out. If the phone later has no screen lock at all, the app opens without asking.
   - **Widget buttons skip the lock** (on by default): a widget button opens Add without unlocking. Account balances are hidden there and you can't swipe to other tabs. Tapping a tab asks you to unlock once, then goes there. Saving keeps you on Add, so a quick entry never asks; Back closes the app. Turned off, widget buttons ask to unlock first.
 - **Expense & income widget (2×1):** the same, with only the Expense and Income buttons.

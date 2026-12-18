@@ -103,6 +103,26 @@ class ApiClient {
         return AuthResult(parseTokens(response), parseUser(response))
     }
 
+    /** Emails a 6-digit reset code (the server answers the same for unknown emails). */
+    suspend fun forgotPassword(baseUrl: String, email: String) {
+        request(baseUrl, "POST", "/auth/forgot-password", JSONObject().put("email", email).toString())
+    }
+
+    /** Sets a new password with the emailed code; signs in (other sessions end). */
+    suspend fun resetPassword(baseUrl: String, email: String, code: String, password: String): AuthResult =
+        authenticate(
+            baseUrl,
+            "/auth/reset-password",
+            JSONObject().put("email", email).put("code", code).put("password", password),
+        )
+
+    /** Signed in: returns a fresh session; every other session ends. */
+    suspend fun changePassword(baseUrl: String, token: String, current: String, new: String): AuthResult {
+        val body = JSONObject().put("currentPassword", current).put("newPassword", new).toString()
+        val response = JSONObject(request(baseUrl, "POST", "/auth/change-password", body, token))
+        return AuthResult(parseTokens(response), parseUser(response))
+    }
+
     /** Swaps the refresh token for a new pair. A 401 means the session is over. */
     suspend fun refresh(baseUrl: String, refreshToken: String): AuthTokens {
         val body = JSONObject().put("refreshToken", refreshToken).toString()

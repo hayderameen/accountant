@@ -31,6 +31,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hayderameen.accountant.data.auth.Biometrics
+import com.hayderameen.accountant.data.auth.SessionExpiredException
 import com.hayderameen.accountant.data.CURRENCIES
 import com.hayderameen.accountant.data.FALLBACK_CURRENCY
 import com.hayderameen.accountant.data.db.AccountRow
@@ -61,6 +62,7 @@ fun MoreScreen(
     openStats: () -> Unit,
     openAutomations: () -> Unit,
     openImport: () -> Unit,
+    openChangePassword: () -> Unit,
 ) {
     ScreenList {
         item { PageTitle("More") }
@@ -72,6 +74,7 @@ fun MoreScreen(
             "Search transactions" to openSearch,
             "Import Money Manager" to openImport,
             "Settings & sync" to openSettings,
+            "Change password" to openChangePassword,
         ).forEach { (label, open) ->
             item(key = label) {
                 Column(Modifier.padding(bottom = 8.dp)) {
@@ -83,6 +86,65 @@ fun MoreScreen(
             }
         }
         item(key = "app-lock") { AppLockPanel() }
+    }
+}
+
+/** Needs a connection. Other phones and browsers are signed out; this one stays in. */
+@Composable
+fun ChangePasswordScreen(onBack: () -> Unit) {
+    val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    var current by remember { mutableStateOf("") }
+    var next by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf(false) }
+
+    ScreenList {
+        item { BackHeader("More", onBack) }
+        item { PageTitle("Change password") }
+        item {
+            Panel {
+                if (done) {
+                    Text("Password changed", color = Palette.green, fontWeight = FontWeight.SemiBold)
+                    Text("Other phones and browsers have been signed out. This phone stays signed in.", color = Palette.paperMuted, fontSize = 14.sp)
+                    PrimaryButton("Done", onClick = onBack)
+                } else {
+                    Field(current, { current = it; error = null }, "Current password", keyboardType = KeyboardType.Password, isPassword = true)
+                    Field(next, { next = it; error = null }, "New password (8+ characters)", keyboardType = KeyboardType.Password, isPassword = true)
+                    Field(confirm, { confirm = it; error = null }, "Confirm new password", keyboardType = KeyboardType.Password, isPassword = true)
+                    Text("Other phones and browsers will be signed out.", color = Palette.mist, fontSize = 12.5.sp)
+                    error?.let { ErrorBox(it) }
+                    PrimaryButton(
+                        "Change password",
+                        loading = busy,
+                        enabled = current.isNotEmpty() && next.length >= 8 && confirm.isNotEmpty(),
+                        onClick = {
+                            if (next != confirm) {
+                                error = "The new passwords don't match"
+                                return@PrimaryButton
+                            }
+                            busy = true
+                            scope.launch {
+                                try {
+                                    container.auth.changePassword(current, next)
+                                    done = true
+                                } catch (e: SessionExpiredException) {
+                                    error = "Your session ended. Sign in again first."
+                                } catch (e: java.io.IOException) {
+                                    error = "Couldn't reach the server. Changing your password needs a connection."
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Couldn't change the password"
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
