@@ -9,7 +9,7 @@ const refreshSessionSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     tokenHash: { type: String, required: true, unique: true },
-    /** The token this one replaced, accepted for a short grace period (lost responses). */
+    /** The token this one replaced: still accepted until the current one is used (lost responses). */
     previousTokenHash: { type: String, index: true, sparse: true },
     rotatedAt: { type: Date },
     /** Sliding: pushed forward on every refresh. MongoDB deletes the document once passed. */

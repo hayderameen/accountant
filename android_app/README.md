@@ -55,9 +55,9 @@ On Android 17 and later, connecting to a server on your local network or the emu
   - Nothing on the phone is lost. Changes made meanwhile stay queued and are sent once you're back in.
   - You can tap **Continue offline** and keep working; a red banner reminds you to sign in.
 - Tokens are encrypted on the phone with a key kept in the Android Keystore. The server stores only a hash of each refresh token, one record per signed-in phone. MongoDB deletes the record when it expires.
-- Each refresh token works once. If a refresh response gets lost, a retry with the old token is accepted for 2 minutes. After that, the old token showing up again counts as theft, and that phone's session ends.
+- Each refresh hands out a new refresh token. The one it replaced keeps working until the phone uses the new one. So if a refresh response is lost (a slow server cold start, bad signal, Android killing the app mid-request), the next try still succeeds, however much later it comes.
 - **Sign out** ends the session on the server as well.
-- The web app is unchanged: it still uses its 7-day cookie.
+- The web app uses a 7-day cookie. It's renewed each day you use the site, so only a week without opening it signs you out.
 
 To make the session a fixed 7 days from sign-in, even while in use, change `expiry()` in `server/src/lib/refreshSessions.ts` to keep the session's original expiry.
 

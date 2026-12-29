@@ -4,12 +4,6 @@ import { RefreshSession } from '../models/RefreshSession.js';
 /** A refresh token is valid for 7 days after it was issued. Every refresh issues a new one. */
 export const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
 
-/**
- * If a refresh response is lost on the network, the app retries with the token it
- * still has. Accept that previous token for this long instead of signing the user out.
- */
-const REUSE_GRACE_MS = 2 * 60 * 1000;
-
 export interface IssuedRefreshToken {
   refreshToken: string;
   refreshTokenExpiresIn: number;
@@ -42,9 +36,14 @@ export async function createRefreshSession(
 }
 
 /**
- * Swaps a valid refresh token for a new one.
- * Returns null when the token is unknown, expired or was already used (outside
- * the grace period). Reusing an old token ends that session: it may have been stolen.
+ * Swaps a valid refresh token for a new one. Returns null when the token is
+ * unknown or the session has expired.
+ *
+ * The token just replaced keeps working until the new one is used. A phone
+ * whose refresh response was lost (slow cold start, flaky network, app killed
+ * mid-request) still holds the old token, and may only retry much later.
+ * Rejecting it would sign the user out for nothing. Once the phone uses the
+ * new token, the old one stops working for good.
  */
 export async function rotateRefreshToken(
   presented: string,
@@ -52,7 +51,13 @@ export async function rotateRefreshToken(
   const presentedHash = hash(presented);
   const now = new Date();
   const refreshToken = newToken();
+  const issued = (userId: unknown) => ({
+    userId: String(userId),
+    refreshToken,
+    refreshTokenExpiresIn: REFRESH_TOKEN_TTL_SECONDS,
+  });
 
+  // The current token: rotate. The presented one becomes "previous".
   const current = await RefreshSession.findOneAndUpdate(
     { tokenHash: presentedHash, expiresAt: { $gt: now } },
     {
@@ -65,37 +70,18 @@ export async function rotateRefreshToken(
     },
     { new: true },
   );
-  if (current) {
-    return {
-      userId: current.userId.toString(),
-      refreshToken,
-      refreshTokenExpiresIn: REFRESH_TOKEN_TTL_SECONDS,
-    };
-  }
+  if (current) return issued(current.userId);
 
-  const previous = await RefreshSession.findOne({ previousTokenHash: presentedHash });
-  if (!previous) return null;
-
-  const withinGrace =
-    previous.rotatedAt != null &&
-    now.getTime() - previous.rotatedAt.getTime() <= REUSE_GRACE_MS &&
-    previous.expiresAt > now;
-  if (!withinGrace) {
-    await RefreshSession.deleteOne({ _id: previous._id });
-    return null;
-  }
-
-  // The app never received the last token: issue another. Whoever holds the
-  // newest token wins; the replaced one stops working.
-  await RefreshSession.updateOne(
-    { _id: previous._id },
-    { $set: { tokenHash: hash(refreshToken), expiresAt: expiry() } },
+  // The previous token: the phone never got (or never saved) the last one.
+  // Issue a fresh token in place of that undelivered one.
+  const previous = await RefreshSession.findOneAndUpdate(
+    { previousTokenHash: presentedHash, expiresAt: { $gt: now } },
+    { $set: { tokenHash: hash(refreshToken), rotatedAt: now, expiresAt: expiry() } },
+    { new: true },
   );
-  return {
-    userId: previous.userId.toString(),
-    refreshToken,
-    refreshTokenExpiresIn: REFRESH_TOKEN_TTL_SECONDS,
-  };
+  if (previous) return issued(previous.userId);
+
+  return null;
 }
 
 export async function revokeRefreshToken(presented: string): Promise<void> {

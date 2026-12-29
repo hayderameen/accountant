@@ -6,6 +6,8 @@ const EXPIRES_IN = '7d';
 export interface JwtPayload {
   sub: string;
   email: string;
+  /** Issued-at, seconds (set by jsonwebtoken when signing). */
+  iat?: number;
 }
 
 /** Native apps get short-lived access tokens and renew them with a refresh token. */
